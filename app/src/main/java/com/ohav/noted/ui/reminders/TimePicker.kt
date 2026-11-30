@@ -218,6 +218,8 @@ fun openReminderPicker(
             }
         }
         val bare = existing == null && existingPlace == null
+        val sticky0 = ui.sticky
+        val drop0 = ui.drop
         // closing without a reminder: the switch the user flipped pins (or lets go of) the note itself
         val pinOnClose: () -> Unit = {
             if (bare && ui.stickyTouched && !m.saved && !pm.saved && ui.sticky != pinned) app.scope.launch(Dispatchers.Main) {
@@ -233,7 +235,8 @@ fun openReminderPicker(
         sheet.show(
             if (blockId.isEmpty()) "תזכורת" else "תזכורת לשורה",
             guard = {
-                val dirty = (m.dirty && !m.saved) || (pm.dirty && !pm.saved)
+                val togglesMoved = !bare && ui.section != Section.None && (ui.sticky != sticky0 || ui.drop != drop0)
+                val dirty = (m.dirty && !m.saved) || (pm.dirty && !pm.saved) || (togglesMoved && !m.saved && !pm.saved)
                 val leave = !dirty || overlays.dialog.confirm(
                     "לצאת בלי לקבוע?", "מה שבחרת לא יישמר.", Ph.BellSlash,
                     confirm = "צא בלי לשמור", cancel = "המשך לבחור",
@@ -274,20 +277,48 @@ fun openReminderPicker(
                         else -> {
                             val haptics = Noted.haptics
                             if (!line.isNullOrBlank()) LineRow(line)
-                            // the reminders already set, each with a plain way to take it off
-                            if (existing != null && remove != null) {
-                                val rep = When.repeat(existing.repeat)
-                                CurrentRow(Ph.BellRinging, fmtRel(existing.occAt) + if (rep.isEmpty()) "" else " · $rep", remove)
+                            if (!bare) {
+                                // what's set is the whole sheet: a tap on it unfolds its own details,
+                                // ready with what was chosen; nothing else competes with it
+                                if (existing != null && remove != null) {
+                                    val rep = When.repeat(existing.repeat)
+                                    Unfold(ui.section == Section.Time, block = {
+                                        CurrentRow(
+                                            Ph.BellRinging, fmtRel(existing.occAt) + if (rep.isEmpty()) "" else " · $rep",
+                                            open = ui.section == Section.Time,
+                                            onEdit = { ui.section = if (ui.section == Section.Time) Section.None else Section.Time },
+                                            onRemove = remove,
+                                        )
+                                    }) { PickerBody(m, onRemove = null, extra = {}) }
+                                }
+                                if (existingPlace != null && removePlace != null) {
+                                    val ep = allPlaces.find { it.id == existingPlace.placeId }
+                                    if (existing != null) Spacer(Modifier.height(8.dp))
+                                    Unfold(ui.section == Section.Place, block = {
+                                        CurrentRow(
+                                            if (ep?.isDevice == true) Ph.Bluetooth else Ph.MapPin,
+                                            PlaceWords.trigger(existingPlace.leave, ep) + " · " + (ep?.name ?: "מקום") + if (existingPlace.always) " · בכל פעם" else "",
+                                            open = ui.section == Section.Place,
+                                            onEdit = { ui.section = if (ui.section == Section.Place) Section.None else Section.Place },
+                                            onRemove = removePlace,
+                                        )
+                                    }) { PlacePickBody(app, pm, null, onSet = setPlace, onRemove = null) }
+                                }
+                                // the toggles belong to the edit: they show (and save) with it
+                                AnimatedVisibility(
+                                    ui.section != Section.None,
+                                    enter = expandVertically(Motion.glide()) + fadeIn(Motion.glide()),
+                                    exit = shrinkVertically(Motion.glide()) + fadeOut(Motion.glide()),
+                                ) {
+                                    Column {
+                                        Spacer(Modifier.height(8.dp))
+                                        StickyRow(ui.sticky) { ui.sticky = it; ui.stickyTouched = true }
+                                        if (ui.section == Section.Place) DropRow(ui.drop, available = !pm.always, unavailable = "בכל פעם — נשארת לפעם הבאה") { ui.drop = it }
+                                        else DropRow(ui.drop, available = !m.repeat.repeats, unavailable = "תזכורת חוזרת — נשארת לפעם הבאה") { ui.drop = it }
+                                    }
+                                }
+                                return@Column
                             }
-                            if (existingPlace != null && removePlace != null) {
-                                val ep = allPlaces.find { it.id == existingPlace.placeId }
-                                CurrentRow(
-                                    if (ep?.isDevice == true) Ph.Bluetooth else Ph.MapPin,
-                                    PlaceWords.trigger(existingPlace.leave, ep) + " · " + (ep?.name ?: "מקום") + if (existingPlace.always) " · בכל פעם" else "",
-                                    removePlace,
-                                )
-                            }
-                            if (existing != null || existingPlace != null) Spacer(Modifier.height(10.dp))
                             // two blocks: a tap on the main part is the whole answer (sets, closes, the
                             // toast can take it back); the side button unfolds the details below
                             val (bestTime, bestPlace) = answers
@@ -401,25 +432,28 @@ private fun LineRow(line: String) {
 
 /** A reminder that's already set: what and when, and a remove button right on it. */
 @Composable
-private fun CurrentRow(icon: ImageVector, label: String, onRemove: () -> Unit) {
+private fun CurrentRow(icon: ImageVector, label: String, open: Boolean, onEdit: () -> Unit, onRemove: () -> Unit) {
     val c = Noted.colors
     val t = Noted.type
     val haptics = Noted.haptics
+    val caret by animateFloatAsState(if (open) 180f else 0f, Motion.glide(), label = "rowCaret")
+    val edge by animateColorAsState(if (open) c.ink else c.line, Motion.glide(), label = "rowEdge")
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(bottom = 8.dp)
+            .press(scale = .98f, haptic = false) { haptics.light(); onEdit() }
             .clip(Shapes.md)
-            .border(1.5.dp, c.line, Shapes.md)
+            .border(1.5.dp, edge, Shapes.md)
             .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(icon, null, Modifier.size(22.dp), tint = c.accent)
         Column(Modifier.weight(1f)) {
-            Text("נקבעה", style = t.caption, color = c.ink3)
+            Text(if (open) "עריכה" else "נקבעה · לחיצה לעריכה", style = t.caption, color = c.ink3)
             Text(label, style = t.body.copy(fontWeight = FontWeight.SemiBold), color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        Icon(Ph.CaretDown, null, Modifier.size(18.dp).graphicsLayer { rotationZ = caret }, tint = c.ink2)
         Row(
             Modifier
                 .press(scale = .94f, haptic = false) { haptics.confirm(); onRemove() }
@@ -578,7 +612,14 @@ private fun ColumnScope.PickerBody(m: PickerModel, onRemove: (() -> Unit)?, extr
     )
 
     // ---- month label: the strip's month, or the open calendar's
-    val stripMonth by remember { derivedStateOf { YearMonth.from(today.plusDays(strip.firstVisibleItemIndex + 1L)) } }
+    val stripMonth by remember {
+        derivedStateOf {
+            val vis = strip.layoutInfo.visibleItemsInfo
+            val sel = ChronoUnit.DAYS.between(today, m.at.toLocalDate()).toInt()
+            if (vis.isNotEmpty() && sel in vis.first().index..vis.last().index) YearMonth.from(m.at)
+            else YearMonth.from(today.plusDays(strip.firstVisibleItemIndex + 1L))
+        }
+    }
     val label = if (m.calOpen) m.calMonth else stripMonth
     val caret by animateFloatAsState(if (m.calOpen) 180f else 0f, Motion.glide(), label = "caret")
     Row(
@@ -657,7 +698,7 @@ private fun TimeSetBar(m: PickerModel, onSet: () -> Unit) {
     Text(sub, style = t.label, color = if (past) c.danger else c.ink2, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp), textAlign = TextAlign.Center)
     val shake = remember { Animatable(0f) }
     Btn(
-        "קבע תזכורת · ${When.short(m.at)}",
+        (if (m.existing != null) "עדכן תזכורת · " else "קבע תזכורת · ") + When.short(m.at),
         Modifier.fillMaxWidth().graphicsLayer {
             translationX = shake.value * 8.dp.toPx()
             alpha = if (past) .45f else 1f
