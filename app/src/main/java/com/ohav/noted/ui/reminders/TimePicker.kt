@@ -479,11 +479,13 @@ private fun Unfold(open: Boolean, block: @Composable () -> Unit, content: @Compo
     val viewport = com.ohav.noted.design.LocalSheetViewport.current
     val air = with(LocalDensity.current) { 12.dp.toPx() }
     var size by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-    val isOpen by rememberUpdatedState(open)
+    // only the unfolding itself scrolls: later growth inside (a repeat option adding a row) stays put
+    var revealUntil by remember { mutableStateOf(0L) }
+    LaunchedEffect(open) { if (open) revealUntil = android.os.SystemClock.uptimeMillis() + 700 }
     LaunchedEffect(Unit) {
         var last = 0
         snapshotFlow { size }.collectLatest { s ->
-            if (isOpen && s.height > last) {
+            if (android.os.SystemClock.uptimeMillis() < revealUntil && s.height > last) {
                 val room = (viewport.intValue - air).takeIf { it > 0 } ?: s.height.toFloat()
                 runCatching { reveal.bringIntoView(androidx.compose.ui.geometry.Rect(0f, -air, s.width.toFloat(), minOf(s.height.toFloat(), room))) }
             }
