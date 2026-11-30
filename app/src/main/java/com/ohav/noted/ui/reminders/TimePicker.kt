@@ -135,7 +135,10 @@ fun openReminderPicker(
 ) {
     scope.launch {
         val existing = app.reminders.get(noteId, blockId)
-        val existingPlace = app.places.reminder(noteId, blockId)
+        // a one-shot that already rang isn't "set" any more (the bell says so too); the row is kept
+        // only so "next time" from its notification can re-arm it
+        val placeRow = app.places.reminder(noteId, blockId)
+        val existingPlace = placeRow?.takeIf { !it.fired }
         val allPlaces = app.places.all()
         val hasPlaces = allPlaces.isNotEmpty()
         val use = app.places.usage()
@@ -152,9 +155,13 @@ fun openReminderPicker(
         // with nothing set, the switch alone pins the note to the shade (no time needed)
         val pinned = com.ohav.noted.reminders.NoteShade.pinned(app, noteId)
         val ui = PickerUi(
-            // a set reminder opens on its own details; a fresh one on the ready answers
-            // what's set shows on top with its own remove; the details stay folded
-            section = if (startPlace && existingPlace == null) Section.Place else Section.None,
+            // a set reminder opens straight on its editor (filled in); with both set, both stay folded
+            section = when {
+                startPlace && existingPlace == null -> Section.Place
+                existing != null && existingPlace == null -> Section.Time
+                existingPlace != null && existing == null -> Section.Place
+                else -> Section.None
+            },
             // the two toggles keep the last choice
             sticky = existing?.sticky ?: existingPlace?.sticky ?: (pinned || prefs.getBoolean("sticky", false)),
             drop = existing?.dropAfter ?: existingPlace?.dropAfter ?: prefs.getBoolean("drop", false),
@@ -174,7 +181,7 @@ fun openReminderPicker(
                 prefs.edit().putBoolean("sticky", ui.sticky).putBoolean("drop", ui.drop).apply()
                 val p = app.places.place(pid)
                 toasts.show("תזכורת נקבעה · ${PlaceWords.trigger(pm.leave, p)} · ${p?.name.orEmpty()}", if (p?.isDevice == true) Ph.Bluetooth else Ph.MapPin, action = "ביטול") {
-                    app.scope.launch { if (existingPlace != null) app.places.restoreReminder(existingPlace) else app.places.remove(noteId, blockId) }
+                    app.scope.launch { if (placeRow != null) app.places.restoreReminder(placeRow) else app.places.remove(noteId, blockId) }
                 }
                 // a device needs no location: the picker already asked for "nearby devices"
                 if (p?.isDevice == true || placesReady(app)) sheet.close()
