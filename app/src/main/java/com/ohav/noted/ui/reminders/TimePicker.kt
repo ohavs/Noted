@@ -672,13 +672,18 @@ private fun ColumnScope.PickerBody(m: PickerModel, onRemove: (() -> Unit)?, extr
     // ---- giant digits
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            Digits(m.at.hour, stepPx = 18.dp) { d -> m.at = m.at.withHour(Math.floorMod(m.at.hour + d, 24)) }
+            Digits(m.at.hour, stepPx = 30.dp) { d, _ -> m.at = m.at.withHour(Math.floorMod(m.at.hour + d, 24)) }
             Text(":", style = digitStyle(), color = c.ink3, modifier = Modifier.padding(horizontal = 4.dp).padding(bottom = 10.dp))
-            Digits(m.at.minute, stepPx = 9.dp) { d -> m.at = m.at.withMinute(Math.floorMod(m.at.minute + d, 60)) }
+            Digits(m.at.minute, stepPx = 26.dp) { d, drag ->
+                // a drag moves in fives (37 → 40 → 45), a tap fine-tunes by one
+                val now = m.at.minute
+                val next = if (!drag) now + d else if (d > 0) (now / 5 + 1) * 5 else (now + 4) / 5 * 5 - 5
+                m.at = m.at.withMinute(Math.floorMod(next, 60))
+            }
         }
     }
     Text(
-        "גוררים למעלה או למטה", style = t.caption, color = c.ink3, textAlign = TextAlign.Center,
+        "גוררים למעלה או למטה · הקשה על הדקות = דקה אחת", style = t.caption, color = c.ink3, textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
     )
     Spacer(Modifier.height(22.dp))
@@ -817,9 +822,12 @@ internal fun MonthGrid(month: YearMonth, selected: LocalDate?, min: LocalDate, o
 @Composable
 private fun digitStyle() = Noted.type.hero.copy(fontSize = 80.sp, lineHeight = 84.sp, fontFeatureSettings = "tnum", fontWeight = FontWeight.Bold)
 
-/** Two giant digits: drag up/down (a tick per step), or tap the top/bottom half for ±1. */
+/**
+ * Two giant digits: drag up/down (a tick per [stepPx]; `drag = true`), or tap the top/bottom half
+ * (`drag = false`). Slow drags are precise; a fast flick still covers ground (×1.6 past 1.2 dp/ms).
+ */
 @Composable
-private fun Digits(value: Int, stepPx: Dp, onStep: (Int) -> Unit) {
+private fun Digits(value: Int, stepPx: Dp, onStep: (Int, Boolean) -> Unit) {
     val c = Noted.colors
     val haptics = Noted.haptics
     val step = with(LocalDensity.current) { stepPx.toPx() }
@@ -828,9 +836,9 @@ private fun Digits(value: Int, stepPx: Dp, onStep: (Int) -> Unit) {
     var dir by remember { mutableIntStateOf(1) }
     val bg by animateColorAsState(if (active) c.accentSoft else c.bg, Motion.glide(), label = "digitBg")
     val s by animateFloatAsState(if (active) 1.04f else 1f, Motion.touch(), label = "digitScale")
-    fun bump(d: Int) {
+    fun bump(d: Int, drag: Boolean) {
         dir = d
-        stepNow(d)
+        stepNow(d, drag)
         haptics.tick()
     }
     Box(
@@ -840,23 +848,27 @@ private fun Digits(value: Int, stepPx: Dp, onStep: (Int) -> Unit) {
             .clip(Squircle(26.dp))
             .background(bg)
             .pointerInput(Unit) {
-                detectTapGestures(onPress = { active = true; tryAwaitRelease(); active = false }) { o -> bump(if (o.y < size.height / 2f) 1 else -1) }
+                detectTapGestures(onPress = { active = true; tryAwaitRelease(); active = false }) { o -> bump(if (o.y < size.height / 2f) 1 else -1, false) }
             }
             .pointerInput(step) {
                 var acc = 0f
                 var done = 0
+                var last = 0L
+                val fast = 1.2.dp.toPx()
                 detectVerticalDragGestures(
-                    onDragStart = { acc = 0f; done = 0; active = true },
+                    onDragStart = { acc = 0f; done = 0; last = 0L; active = true },
                     onDragEnd = { active = false },
                     onDragCancel = { active = false },
                 ) { change, dy ->
                     change.consume()
-                    acc -= dy
+                    val dt = if (last == 0L) 16L else (change.uptimeMillis - last).coerceAtLeast(1L)
+                    last = change.uptimeMillis
+                    acc -= dy * if (kotlin.math.abs(dy) / dt > fast) 1.6f else 1f
                     val want = (acc / step).toInt()
                     while (done != want) {
                         val d = if (want > done) 1 else -1
                         done += d
-                        bump(d)
+                        bump(d, true)
                     }
                 }
             },

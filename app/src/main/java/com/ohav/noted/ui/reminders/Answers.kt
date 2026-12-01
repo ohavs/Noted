@@ -24,7 +24,10 @@ internal class Answer(
  * answer, `dir_<place>` / `alw_<place>` keep a place's last direction and "every time".
  */
 internal object Answers {
-    private val TIME_BASE = mapOf("eve" to 50, "morn" to 40, "hour" to 30, "week" to 10)
+    /** An hour ahead leads; once that lands in the night, tomorrow morning does. */
+    private fun timeBase() =
+        if (When.lateNight()) mapOf("morn" to 50, "hour" to 30, "eve" to 20, "week" to 10)
+        else mapOf("hour" to 50, "eve" to 40, "morn" to 35, "week" to 10)
 
     /** The sheet's two blocks: the most likely time, and the most likely place (if any is saved). */
     fun best(prefs: SharedPreferences, places: List<PlaceEntity>, use: Map<String, Int>): Pair<Answer, Answer?> {
@@ -34,9 +37,10 @@ internal object Answers {
 
     private fun list(prefs: SharedPreferences, places: List<PlaceEntity>, use: Map<String, Int>): List<Answer> {
         val scored = ArrayList<Pair<Answer, Int>>()
+        val base = timeBase()
         When.shortcuts().forEach { s ->
             val key = "t:${s.key}"
-            scored += Answer(key, s.icon, s.name, s.sub, time = s) to score(prefs, key, TIME_BASE[s.key] ?: 0)
+            scored += Answer(key, s.icon, s.name, s.sub, time = s) to score(prefs, key, base[s.key] ?: 0)
         }
         places.forEach { p ->
             val kind = PlaceKind.of(p.kind)

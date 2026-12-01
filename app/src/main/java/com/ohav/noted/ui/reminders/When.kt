@@ -65,7 +65,7 @@ object When {
     class Shortcut(val key: String, val icon: ImageVector, val name: String, val at: LocalDateTime, val sub: String)
 
     fun shortcuts(now: LocalDateTime = LocalDateTime.now()): List<Shortcut> {
-        val inHour = now.plusHours(1).let { t -> t.withSecond(0).withNano(0).let { it.plusMinutes(((5 - it.minute % 5) % 5).toLong()) } }
+        val inHour = inHour(now)
         val today = now.toLocalDate()
         val evening = if (now.hour < 20) today.atTime(20, 0) else today.plusDays(1).atTime(20, 0)
         val morning = today.plusDays(1).atTime(8, 0)
@@ -79,7 +79,17 @@ object When {
         )
     }
 
-    /** Where a fresh picker starts: tonight at 20:00, or tomorrow morning once the evening has begun. */
+    /** An hour from now, to the nearest half hour: 14:37 → 15:30, 14:50 → 16:00. */
+    fun inHour(now: LocalDateTime = LocalDateTime.now()): LocalDateTime {
+        val t = now.plusHours(1).withSecond(0).withNano(0)
+        return t.withMinute(0).plusMinutes(((t.minute + 15) / 30 * 30).toLong())
+    }
+
+    /** An hour ahead lands in the night (23:00–07:00) — the morning is the sensible offer then. */
+    fun lateNight(now: LocalDateTime = LocalDateTime.now()) = inHour(now).hour.let { it >= 23 || it < 7 }
+
+    /** Where a fresh picker starts: an hour ahead (rounded), or 08:00 when that falls in the night. */
     fun default(now: LocalDateTime = LocalDateTime.now()): LocalDateTime =
-        if (now.hour < 19) now.toLocalDate().atTime(20, 0) else now.toLocalDate().plusDays(1).atTime(8, 0)
+        if (!lateNight(now)) inHour(now)
+        else (if (now.hour < 7) now.toLocalDate() else now.toLocalDate().plusDays(1)).atTime(8, 0)
 }
