@@ -40,7 +40,8 @@ internal object Answers {
         val base = timeBase()
         When.shortcuts().forEach { s ->
             val key = "t:${s.key}"
-            scored += Answer(key, s.icon, s.name, s.sub, time = s) to score(prefs, key, base[s.key] ?: 0)
+            // fixed order, not learned: an hour ahead always leads (past "this evening" taps don't outrank it)
+            scored += Answer(key, s.icon, s.name, s.sub, time = s) to (base[s.key] ?: 0)
         }
         places.forEach { p ->
             val kind = PlaceKind.of(p.kind)
