@@ -1,6 +1,8 @@
 # PROGRESS — noted
 
 ## Now
+- **2026-12-09 — Windows desktop-v0.1.8: האפליקציה קפאה בפתיחת וידג'ט**. יצירת חלון מפקודה סינכרונית / מאירוע מגש (thread ראשי) = deadlock ב-WebView2 → בלי וידג'ט, "יציאה" לא עובדת, QR נטען לנצח. תיקון: `widget_add`/`widget_remove`/`ring_show` async, מגש → `async_runtime::spawn`. **כלל: לעולם לא ליצור חלון מפקודה sync או מ-handler של אירוע.**
+  - QR: `prefetchPair()` — pairStart יוצא כבר באתחול כשהמחשב היה מנותק (`noted.signedIn`). רוב ההמתנה = cold start של הפונקציה; `minInstances: 1` ל-pairStart (~$3 לחודש) — הוצע לבעלים, ממתין להחלטה.
 - **2026-12-09 — Windows desktop-v0.1.7: תיקון "האתר לא הצליח להתחבר לענן" + אייקון להתקנה + פונט**.
   - הבאג: esbuild (splitting) שם את `main.js` ב-chunk משותף שרץ לפני גוף `setup.js` → `P.config` של האתר (`/__/firebase/init.json`) → כשל. תיקון: `desktop/ui/app.js` טוען את main/keys ב-`await import()` אחרי setup. שוחזר ונבדק ב-Playwright מקומית (מגיע למסך ה-QR).
   - `installerIcon` = `icons/icon.ico` (היה אייקון NSIS ברירת מחדל). ה-exe/מגש/חלון כבר עם האייקון.
