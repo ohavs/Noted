@@ -9,6 +9,8 @@ import { dueAt, parseRule, repeatText } from '../../web/src/repeat.js';
 import { invoke, listen, emitTo, SITE } from './tauri.js';
 
 P.desktop = true;
+P.platform = 'windows';
+P.host = () => invoke('host_name');
 document.documentElement.classList.add('desktop');
 P.config = async () => (await fetch('./firebase.json')).json();
 

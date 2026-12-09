@@ -56,6 +56,12 @@ fn open_url(app: AppHandle, url: String) -> Result<(), String> {
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
+/// The computer's name: the default name of this linked device on the phone.
+#[tauri::command]
+fn host_name() -> String {
+    std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_default()
+}
+
 #[tauri::command]
 fn app_version(app: AppHandle) -> String {
     app.package_info().version.to_string()
@@ -216,6 +222,7 @@ fn main() {
             quit,
             open_url,
             app_version,
+            host_name,
             autostart_get,
             autostart_set,
             update_check,

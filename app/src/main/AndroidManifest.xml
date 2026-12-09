@@ -51,6 +51,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="noted-ce451.web.app" android:pathPrefix="/i/" />
+                <!-- a computer's QR scanned with the camera: link it (sync/Linked.kt) -->
+                <data android:scheme="https" android:host="noted-ce451.web.app" android:path="/link" />
             </intent-filter>
             <!-- the watch's "open on the phone" -->
             <intent-filter>

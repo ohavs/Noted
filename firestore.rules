@@ -1,14 +1,33 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function me() { return request.auth != null ? request.auth.uid : null; }
+    // A linked computer (QR / Google sign-in on a computer) signs in with a token carrying `dev`, and
+    // gets in only while users/{uid}/linked/{dev} exists — the phone disconnects it by deleting that.
+    function dev() { return request.auth.token.get('dev', ''); }
+    function me() {
+      return request.auth == null ? null
+        : (dev() == '' || exists(/databases/$(database)/documents/users/$(request.auth.uid)/linked/$(dev()))) ? request.auth.uid : null;
+    }
 
     // Per-user data: profile, categories.
     match /users/{uid} {
       allow read, write: if me() == uid;
-      match /{rest=**} {
-        allow read, write: if me() == uid;
+      match /{coll}/{rest=**} {
+        allow read, write: if me() == uid && coll != 'linked';
       }
+      // Linked computers are made by the server. The phone names and removes them; a linked
+      // computer sees the list, stamps its own lastSeen, and removes itself when it signs out.
+      match /linked/{d} {
+        function moved() { return request.resource.data.diff(resource.data).affectedKeys(); }
+        allow read: if me() == uid;
+        allow update: if me() == uid && (dev() == '' ? moved().hasOnly(['name', 'lastSeen']) : (d == dev() && moved().hasOnly(['lastSeen'])));
+        allow delete: if me() == uid && (dev() == '' || d == dev());
+      }
+    }
+
+    // A QR sign-in waiting for the phone: its id is in the QR; it holds only its status.
+    match /pairs/{id} {
+      allow get: if true;
     }
 
     // A note lives at the top level; sharing edits its member list.

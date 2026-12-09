@@ -33,4 +33,7 @@ export async function signIn() {
   }
 }
 
-export const logOut = () => signOut(fb.auth);
+/** Out: a linked computer also leaves the phone's list and wipes its local copy (link.js). */
+export async function logOut() {
+  try { return await (await import('./link.js')).leave(); } catch { return signOut(fb.auth); }
+}

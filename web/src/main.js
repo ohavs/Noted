@@ -1,4 +1,5 @@
-import { boot, onUser, signIn, logOut } from './fb.js';
+import { boot, onUser, signIn, logOut, fb } from './fb.js';
+import { qrPanel, ensureLinked, watchDevice, cutNotice } from './link.js';
 import { S, start, stop, changed, COLORS, createNote, setMeta, toggleCheck, writeBlocks, deleteForever, createCategory, remId, deleteAccount } from './model.js';
 import { h, $, icon, applyMotion, applyTheme, toast, sheet, confirmDialog, promptDialog, haptic, settings, animate, fmtRel } from './ui.js';
 import { toHTML, clean, esc } from './rich.js';
@@ -26,8 +27,15 @@ const app = $('#app');
     $('#gate').replaceChildren(gateCard('האתר לא הצליח להתחבר לענן', 'רעננו את הדף בעוד רגע.', null));
     return;
   }
-  onUser((u) => {
-    if (u) { start(u); showApp(); } else { stop(); showGate(); }
+  cutNotice();
+  let seq = 0;
+  onUser(async (u) => {
+    const my = ++seq;
+    if (!u) { stop(); showGate(); return; }
+    await ensureLinked(u); // a computer signed in with Google becomes a linked device too
+    if (my !== seq) return;
+    const cur = fb.auth.currentUser || u;
+    start(cur); showApp(); watchDevice(cur);
   });
   S.listeners.add(render);
   S.listeners.add((w) => P.onChange.forEach((f) => f(w)));
@@ -44,8 +52,26 @@ function gateCard(title, text, action) {
   );
 }
 
+let gateQR = null;
 function showGate() {
   app.hidden = true;
+  gateQR?.stop();
+  // a computer: the QR comes first (nothing of the account is typed here); a phone browser: Google
+  const wide = matchMedia('(min-width: 721px)').matches && !location.pathname.startsWith('/delete-account');
+  if (wide) {
+    gateQR = qrPanel();
+    const google = h('button.btn.quiet.press.gate-alt', { on: { click: async () => { haptic(); try { await signIn(); } catch (e) { toast('ההתחברות נכשלה — נסו שוב', { icon: 'warning-circle' }); } } } }, icon('google-logo'), 'או התחברות עם חשבון Google');
+    $('#gate').replaceChildren(h('div.gate-card.gate-qr',
+      h('div.gate-logo', 'noted'),
+      h('h1.gate-title', P.desktop ? 'מחברים את המחשב לטלפון' : 'מחברים את הדפדפן לטלפון'),
+      h('p.gate-text', 'סורקים את הקוד עם noted בטלפון — בלי להקליד אימייל או סיסמה על המחשב הזה. מנתקים מתי שרוצים, מהטלפון.'),
+      gateQR.el,
+      google,
+      h('div.gate-links', h('a', { href: '/privacy' }, 'מדיניות פרטיות'), h('span', '·'), h('a', { href: 'https://github.com/ohavs/Noted/releases/latest' }, 'האפליקציה לאנדרואיד')),
+    ));
+    $('#gate').hidden = false;
+    return;
+  }
   const btn = h('button.btn.google.press', { on: { click: async () => { haptic(); try { await signIn(); } catch (e) { toast('ההתחברות נכשלה — נסו שוב', { icon: 'warning-circle' }); } } } }, icon('google-logo', true), 'התחברות עם Google');
   const del = location.pathname.startsWith('/delete-account');
   $('#gate').replaceChildren(gateCard(
@@ -56,12 +82,14 @@ function showGate() {
   $('#gate').hidden = false;
 }
 
+let ringing = false;
 function showApp() {
+  gateQR?.stop(); gateQR = null;
   $('#gate').hidden = true;
   app.hidden = false;
   buildShell();
   route();
-  startRinging();
+  if (!ringing) { ringing = true; startRinging(); }
 }
 
 function route() {
@@ -113,6 +141,8 @@ function buildShell() {
     ),
     h('button#fab.press', { 'aria-label': 'פתק חדש', on: { click: newNote } }, icon('plus')),
   );
+  if (buildShell.keys) return;
+  buildShell.keys = true;
   addEventListener('keydown', (e) => {
     if (e.target.closest('input, textarea, [contenteditable=true]')) return;
     if (e.key === 'n' || e.key === 'מ') { e.preventDefault(); newNote(); }

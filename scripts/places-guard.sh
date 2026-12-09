@@ -82,17 +82,22 @@ prep() {
   local num sa pol
   num=$(api GET "https://cloudresourcemanager.googleapis.com/v1/projects/$P" | jq -r .projectNumber)
   sa="serviceAccount:$num-compute@developer.gserviceaccount.com"
-  pol=$(api POST "https://cloudresourcemanager.googleapis.com/v1/projects/$P:getIamPolicy" '{"options":{"requestedPolicyVersion":3}}')
-  if jq -e --arg m "$sa" '.bindings[]? | select(.role=="roles/serviceusage.serviceUsageAdmin") | .members | index($m)' <<<"$pol" >/dev/null; then
-    echo "runtime account already has serviceUsageAdmin"
-  else
-    pol=$(jq -c --arg m "$sa" '
-      if any(.bindings[]?; .role=="roles/serviceusage.serviceUsageAdmin")
-      then .bindings |= map(if .role=="roles/serviceusage.serviceUsageAdmin" then .members += [$m] else . end)
-      else .bindings += [{role:"roles/serviceusage.serviceUsageAdmin", members:[$m]}] end' <<<"$pol")
-    api POST "https://cloudresourcemanager.googleapis.com/v1/projects/$P:setIamPolicy" \
-      "$(jq -c '{policy: ., updateMask: "bindings,etag"}' <<<"$pol")" | jq -c '{etag, error}'
-  fi
+  # serviceUsageAdmin: may switch Places off. serviceAccountTokenCreator: signs the custom tokens
+  # of QR sign-in (linked computers, functions/linked.js).
+  local role
+  for role in roles/serviceusage.serviceUsageAdmin roles/iam.serviceAccountTokenCreator; do
+    pol=$(api POST "https://cloudresourcemanager.googleapis.com/v1/projects/$P:getIamPolicy" '{"options":{"requestedPolicyVersion":3}}')
+    if jq -e --arg m "$sa" --arg r "$role" '.bindings[]? | select(.role==$r) | .members | index($m)' <<<"$pol" >/dev/null; then
+      echo "runtime account already has $role"
+    else
+      pol=$(jq -c --arg m "$sa" --arg r "$role" '
+        if any(.bindings[]?; .role==$r)
+        then .bindings |= map(if .role==$r then .members += [$m] else . end)
+        else .bindings += [{role:$r, members:[$m]}] end' <<<"$pol")
+      api POST "https://cloudresourcemanager.googleapis.com/v1/projects/$P:setIamPolicy" \
+        "$(jq -c '{policy: ., updateMask: "bindings,etag"}' <<<"$pol")" | jq -c '{etag, error}'
+    fi
+  done
 }
 
 budget() { # billingAccount displayName currency amount — monthly project budget → topic

@@ -2,6 +2,12 @@
 // desktop/ui/setup.js fills these in before main.js loads (the app bundles the same sources).
 export const P = {
   desktop: false,
+  /** how this place shows in the phone's "linked devices" */
+  platform: 'web',
+  /** the computer's name, for the linked device's default name */
+  host: null,
+  /** a Google sign-in here becomes a linked device (listed on the phone, can be disconnected) */
+  linkSessions: true,
   /** the Firebase web config */
   config: async () => (await fetch('/__/firebase/init.json')).json(),
   /** Google sign-in; null = popup on this page */

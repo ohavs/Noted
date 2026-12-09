@@ -177,6 +177,7 @@ private fun SignedIn(app: NotedApp, u: Account.User, photo: ImageBitmap?, st: Sy
             }
         }
         VSpace(6.dp)
+        LinkedRow(app, toasts)
         Row(
             Modifier.fillMaxWidth().clip(Shapes.md)
                 .press(scale = .98f) {

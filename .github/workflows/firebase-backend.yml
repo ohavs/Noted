@@ -28,7 +28,7 @@ jobs:
           # firebasestorage is left out on purpose: the media cap may have turned it off (turn it back on by hand)
           for api in firestore.googleapis.com firebaserules.googleapis.com \
             cloudfunctions.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com run.googleapis.com \
-            eventarc.googleapis.com pubsub.googleapis.com cloudscheduler.googleapis.com fcm.googleapis.com; do
+            eventarc.googleapis.com pubsub.googleapis.com cloudscheduler.googleapis.com fcm.googleapis.com iamcredentials.googleapis.com; do
             curl -fsS -X POST -H "Authorization: Bearer $AT" -H "Content-Length: 0" \
               "https://serviceusage.googleapis.com/v1/projects/noted-ce451/services/$api:enable" >/dev/null && echo "enabled $api" \
               || echo "::warning::could not enable $api"

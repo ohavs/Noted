@@ -323,3 +323,4 @@ for (const col of ['places', 'placeReminders']) {
   });
 }
 Object.assign(exports, require('./account'));
+Object.assign(exports, require('./linked'));

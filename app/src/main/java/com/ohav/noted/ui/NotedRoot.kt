@@ -140,6 +140,16 @@ fun NotedRoot(app: NotedApp, openNote: MutableState<String?>, invite: MutableSta
     }
     // a reminder notification was tapped: back to the main screen, where the note opens
     LaunchedEffect(openNote.value, invite.value) { if (openNote.value != null || invite.value != null) screen = "main" }
+    // a computer's QR scanned with the phone's camera: straight to approving it
+    val linkIn by com.ohav.noted.sync.Linked.incoming.collectAsStateWithLifecycle()
+    LaunchedEffect(linkIn) {
+        val id = linkIn ?: return@LaunchedEffect
+        com.ohav.noted.sync.Linked.incoming.value = null
+        val uid = app.account.user.value?.uid
+        if (uid == null) { screen = "settings"; toasts.show("מתחברים לחשבון, ואז סורקים שוב את הקוד במחשב", com.ohav.noted.design.Ph.Info, millis = 4200); return@LaunchedEffect }
+        screen = "settings"
+        com.ohav.noted.ui.settings.openLinked(overlays, toasts, uid, id)
+    }
     val reminders by app.reminders.all.collectAsStateWithLifecycle(initialValue = emptyList())
     val remindersById = remember(reminders) { reminders.associateBy { it.id } }
     val placeReminders by app.places.reminders.collectAsStateWithLifecycle(initialValue = emptyList())

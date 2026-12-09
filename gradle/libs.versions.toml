@@ -10,6 +10,7 @@ room = "2.7.2"
 datastore = "1.1.7"
 coroutines = "1.10.2"
 docScanner = "16.0.0-beta1"
+codeScanner = "16.1.0"
 playLocation = "21.3.0"
 mapsCompose = "6.6.0"
 firebaseBom = "34.0.0"
@@ -45,6 +46,7 @@ maps-compose = { module = "com.google.maps.android:maps-compose", version.ref = 
 play-location = { module = "com.google.android.gms:play-services-location", version.ref = "playLocation" }
 coroutines-play = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-play-services", version.ref = "coroutines" }
 mlkit-docscanner = { module = "com.google.android.gms:play-services-mlkit-document-scanner", version.ref = "docScanner" }
+mlkit-codescanner = { module = "com.google.android.gms:play-services-code-scanner", version.ref = "codeScanner" }
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
 firebase-auth = { module = "com.google.firebase:firebase-auth" }
 firebase-firestore = { module = "com.google.firebase:firebase-firestore" }
