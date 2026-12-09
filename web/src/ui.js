@@ -64,7 +64,7 @@ export function applyTheme() {
   const t = settings.get('theme', 'system');
   root.dataset.theme = t === 'system' ? (darkMQ.matches ? 'dark' : 'light') : t;
   root.dataset.accent = settings.get('accent', 'fire');
-  root.dataset.font = settings.get('font', 'soft');
+  root.dataset.font = settings.get('font', 'condensed');
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', getComputedStyle(root).getPropertyValue('--bg').trim());
 }
 darkMQ.addEventListener('change', applyTheme);

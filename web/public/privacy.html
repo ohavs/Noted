@@ -6,13 +6,13 @@
 <title>מדיניות פרטיות · noted</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700;800&family=Fredoka:wght@600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&family=Karantina:wght@400;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/tokens.css">
 <style>
   body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 17px; line-height: 1.7; -webkit-font-smoothing: antialiased; }
   main { max-width: 720px; margin: 0 auto; padding: 48px 20px 80px; }
-  .logo { font-family: var(--font-display); font-weight: 600; font-size: 40px; color: var(--accent); text-decoration: none; line-height: 1; }
-  h1 { font-family: var(--font-display); font-weight: 600; font-size: 36px; line-height: 1.15; margin: 28px 0 6px; }
+  .logo { font-family: var(--font-display); font-weight: var(--display-weight); font-size: calc(40px * var(--display-scale)); color: var(--accent); text-decoration: none; line-height: 1; }
+  h1 { font-family: var(--font-display); font-weight: var(--display-weight); font-size: calc(36px * var(--display-scale)); line-height: 1; margin: 28px 0 6px; }
   h2 { font-size: 20px; margin: 34px 0 6px; }
   p, li { color: var(--ink-2); } b { color: var(--ink); }
   .card { background: var(--surface); border-radius: var(--r-lg); padding: 20px 24px; margin: 24px 0; box-shadow: 0 1px 0 var(--line); }
@@ -22,7 +22,7 @@
   a { color: var(--accent); }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme: dark; } }
 </style>
-<script>try{document.documentElement.dataset.theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.font='soft';document.documentElement.dataset.accent='fire'}catch(e){}</script>
+<script>try{document.documentElement.dataset.theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.font='condensed';document.documentElement.dataset.accent='fire'}catch(e){}</script>
 </head>
 <body>
 <main>

@@ -403,7 +403,7 @@ function settingsView() {
     h('h3.set-sec', 'צבע הדגשה'),
     h('section.set-card', h('div.accents', ...['fire', 'forest', 'ink', 'plum'].map((a) => h(`button.accent-dot.press${settings.get('accent', 'fire') === a ? '.on' : ''}`, { 'data-a': a, 'aria-label': a, on: { click: () => { settings.set('accent', a); applyTheme(); renderView(); } } })))),
     h('h3.set-sec', 'גופן'),
-    h('section.set-card', seg('font', [['soft', 'רך'], ['editorial', 'עיתונאי'], ['condensed', 'צפוף']], 'soft')),
+    h('section.set-card', seg('font', [['condensed', 'צפוף'], ['soft', 'רך'], ['editorial', 'עיתונאי']], 'condensed')),
     ...P.settings.flatMap((f) => f()),
     P.desktop ? null : h('h3.set-sec', 'התראות בדפדפן'),
     P.desktop ? null : h('section.set-card',

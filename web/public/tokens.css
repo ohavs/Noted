@@ -44,11 +44,11 @@
   --gutter: 16px;
 
   /* type (overridden per font pair) */
-  --font-display: "Fredoka", "Rubik", system-ui, sans-serif;
-  --font-body: "Assistant", "Heebo", system-ui, sans-serif;
-  --display-weight: 600;
-  --display-tracking: -0.01em;
-  --display-scale: 1;
+  --font-display: "Karantina", "Rubik", system-ui, sans-serif;
+  --font-body: "Heebo", "Assistant", system-ui, sans-serif;
+  --display-weight: 700;
+  --display-tracking: 0;
+  --display-scale: 1.38;
 
   /* motion — real values injected from MOTION in app.js */
   --ease-touch: cubic-bezier(.34, 1.56, .64, 1);

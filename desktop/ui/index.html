@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="he" dir="rtl" data-theme="light" data-accent="fire" data-font="soft">
+<html lang="he" dir="rtl" data-theme="light" data-accent="fire" data-font="condensed">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -19,7 +19,7 @@
     const t = g('theme', 'system');
     document.documentElement.dataset.theme = t === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t;
     document.documentElement.dataset.accent = g('accent', 'fire');
-    document.documentElement.dataset.font = g('font', 'soft');
+    document.documentElement.dataset.font = g('font', 'condensed');
   } catch (e) {}
 </script>
 </head>
