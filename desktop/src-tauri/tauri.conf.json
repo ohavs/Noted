@@ -23,29 +23,46 @@
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"
       }
     ],
-    "security": { "csp": null }
+    "security": {
+      "csp": null
+    }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "publisher": "noted",
     "shortDescription": "noted — הפתקים שלך, על המחשב",
     "category": "Productivity",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
     "createUpdaterArtifacts": true,
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["Hebrew", "English"],
-        "displayLanguageSelector": false
+        "languages": [
+          "Hebrew",
+          "English"
+        ],
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico"
       }
     }
   },
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk5RUJDQUIwOTcwOEJGQzEKUldUQnZ3aVhzTXJybWVUbjdpenl1M3htWXdQUVI5MlliamxHVzB2bFZDcFR1L3Mwa28xQ25ORkYK",
-      "endpoints": ["https://github.com/ohavs/Noted/releases/download/desktop/latest.json"],
-      "windows": { "installMode": "passive" }
+      "endpoints": [
+        "https://github.com/ohavs/Noted/releases/download/desktop/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }
