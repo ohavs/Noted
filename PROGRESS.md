@@ -1,7 +1,7 @@
 # PROGRESS — noted
 
 ## Now
-- **2026-12-09 — התחברות במחשב בסריקת QR + מכשירים מקושרים (כמו WhatsApp Web) (לא נבדק)**. בקשת הבעלים: להתחבר ממחשב בעבודה בלי להקליד שם אימייל/סיסמה; ניתוק מרחוק מהטלפון; שם לכל מכשיר; אישור לפני ניתוק.
+- **2026-12-09 — התחברות במחשב בסריקת QR + מכשירים מקושרים (כמו WhatsApp Web) — APK v0.2.113, Windows desktop-v0.1.4, פונקציות + חוקים נפרסו (לא נבדק)**. בקשת הבעלים: להתחבר ממחשב בעבודה בלי להקליד שם אימייל/סיסמה; ניתוק מרחוק מהטלפון; שם לכל מכשיר; אישור לפני ניתוק.
   - שרת `functions/linked.js`: `pairStart` (בלי חשבון → id ל-QR + secret שנשאר במחשב, 3 דק׳), `pairApprove` (הטלפון; לא מסשן מקושר) → `users/{uid}/linked/{dev}` + custom token עם claim `dev`, `pairClaim` (id+secret → token), `linkSession` (התחברות Google במחשב/אתר → גם היא הופכת למכשיר מקושר). `pairs/{id}` קריא לכל אחד (סטטוס בלבד), `pairSecrets` — שרת בלבד.
   - חוקים: `me()` מחזיר uid לסשן עם `dev` רק כל עוד `users/{uid}/linked/{dev}` קיים → ניתוק מהטלפון = חסימה מיידית. מכשיר מקושר: רואה את הרשימה, מעדכן רק `lastSeen` שלו, מוחק רק את עצמו (התנתקות). שם — רק מהטלפון. (`devices` כבר תפוס לטוקני FCM — לכן `linked`.)
   - הרשאה: חשבון השירות של הפונקציות מקבל `roles/iam.serviceAccountTokenCreator` ב-`scripts/places-guard.sh prep` (+ API `iamcredentials`).
