@@ -147,7 +147,11 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
             "open" => show_main(app),
             "new" => new_note(app),
             "today" => {
-                let _ = widgets::add(app, "today", None);
+                // never create a window on the event-loop thread (WebView2 deadlock on Windows)
+                let h = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = widgets::add(&h, "today", None);
+                });
             }
             "autostart" => {
                 let l = app.autolaunch();

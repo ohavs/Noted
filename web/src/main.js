@@ -1,5 +1,5 @@
 import { boot, onUser, signIn, logOut, fb } from './fb.js';
-import { qrPanel, ensureLinked, watchDevice, cutNotice } from './link.js';
+import { qrPanel, ensureLinked, watchDevice, cutNotice, prefetchPair } from './link.js';
 import { S, start, stop, changed, COLORS, createNote, setMeta, toggleCheck, writeBlocks, deleteForever, createCategory, remId, deleteAccount } from './model.js';
 import { h, $, icon, applyMotion, applyTheme, toast, sheet, confirmDialog, promptDialog, haptic, settings, animate, fmtRel } from './ui.js';
 import { toHTML, clean, esc } from './rich.js';
@@ -28,9 +28,11 @@ const app = $('#app');
     return;
   }
   cutNotice();
+  if (!settings.get('signedIn', false) && wideGate()) prefetchPair();
   let seq = 0;
   onUser(async (u) => {
     const my = ++seq;
+    settings.set('signedIn', !!u);
     if (!u) { stop(); showGate(); return; }
     await ensureLinked(u); // a computer signed in with Google becomes a linked device too
     if (my !== seq) return;
@@ -53,12 +55,12 @@ function gateCard(title, text, action) {
 }
 
 let gateQR = null;
+const wideGate = () => matchMedia('(min-width: 721px)').matches && !location.pathname.startsWith('/delete-account');
 function showGate() {
   app.hidden = true;
   gateQR?.stop();
   // a computer: the QR comes first (nothing of the account is typed here); a phone browser: Google
-  const wide = matchMedia('(min-width: 721px)').matches && !location.pathname.startsWith('/delete-account');
-  if (wide) {
+  if (wideGate()) {
     gateQR = qrPanel();
     const google = h('button.btn.quiet.press.gate-alt', { on: { click: async () => { haptic(); try { await signIn(); } catch (e) { toast('ההתחברות נכשלה — נסו שוב', { icon: 'warning-circle' }); } } } }, icon('google-logo'), 'או התחברות עם חשבון Google');
     $('#gate').replaceChildren(h('div.gate-card.gate-qr',

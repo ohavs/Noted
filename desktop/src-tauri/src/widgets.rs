@@ -155,8 +155,10 @@ pub fn widget_list(app: AppHandle) -> Vec<Widget> {
     app.try_state::<Arc<Store>>().map(|s| s.list.lock().unwrap().clone()).unwrap_or_default()
 }
 
+// Async on purpose: on Windows, creating a window from a sync command (they run on the main
+// thread) deadlocks WebView2 — the whole app froze: no widget, no tray, no exit.
 #[tauri::command]
-pub fn widget_add(app: AppHandle, kind: String, note_id: Option<String>) -> Result<Widget, String> {
+pub async fn widget_add(app: AppHandle, kind: String, note_id: Option<String>) -> Result<Widget, String> {
     if kind != "note" && kind != "today" {
         return Err("kind".into());
     }
@@ -164,7 +166,7 @@ pub fn widget_add(app: AppHandle, kind: String, note_id: Option<String>) -> Resu
 }
 
 #[tauri::command]
-pub fn widget_remove(app: AppHandle, id: String) {
+pub async fn widget_remove(app: AppHandle, id: String) {
     let st = app.state::<Arc<Store>>();
     st.list.lock().unwrap().retain(|w| w.id != id);
     if let Some(win) = app.get_webview_window(&format!("w-{id}")) {

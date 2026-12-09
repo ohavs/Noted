@@ -4,7 +4,7 @@ import { S, setMeta } from '../../web/src/model.js';
 import { toast, sheet, haptic } from '../../web/src/ui.js';
 import { go, noteMenu } from '../../web/src/main.js';
 import { invoke } from './tauri.js';
-import { keysList } from './setup.js';
+import { keysList, addWidget } from './setup.js';
 
 const $ = (s) => document.querySelector(s);
 const typing = (t) => t.closest?.('input, textarea, [contenteditable=true], [contenteditable=""]');
@@ -94,7 +94,7 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (ctrl && code === 'KeyP') { e.preventDefault(); setMeta(n, { pinned: !n.pinned }); toast(n.pinned ? 'שוחרר מהראש' : 'ננעץ בראש', { icon: 'push-pin' }); return; }
-  if (ctrl && code === 'KeyD') { e.preventDefault(); invoke('widget_add', { kind: 'note', noteId: n.id }).then(() => toast('הפתק על שולחן העבודה', { icon: 'app-window' })); return; }
+  if (ctrl && code === 'KeyD') { e.preventDefault(); addWidget('note', n.id); return; }
   if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); noteMenu(n); }
 });
 

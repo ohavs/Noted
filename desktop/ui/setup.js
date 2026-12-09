@@ -133,9 +133,16 @@ listen('widget-action', async ({ payload: a }) => {
 
 // ------------------------------------------------------------------ note menu: put it on the desktop
 P.noteRows.push((n, row) => [row('app-window', 'וידג׳ט על שולחן העבודה', async () => {
-  await invoke('widget_add', { kind: 'note', noteId: n.id });
-  toast('הפתק על שולחן העבודה', { icon: 'app-window' });
+  await addWidget('note', n.id);
 })]);
+export async function addWidget(kind, noteId = null) {
+  try {
+    await invoke('widget_add', { kind, noteId });
+    toast(kind === 'note' ? 'הפתק על שולחן העבודה' : 'התזכורות על שולחן העבודה', { icon: 'app-window' });
+  } catch (e) {
+    toast('הווידג׳ט לא נפתח — נסו שוב', { icon: 'warning-circle' });
+  }
+}
 
 // ------------------------------------------------------------------ settings → "this computer"
 const KEYS = [
@@ -190,7 +197,7 @@ P.settings.push(() => {
     ),
     h('h3.set-sec', 'וידג׳טים על שולחן העבודה'),
     h('section.set-card', wlist,
-      h('button.btn.quiet.press', { on: { click: async () => { await invoke('widget_add', { kind: 'today', noteId: null }); paintW(); } } }, icon('plus'), 'וידג׳ט תזכורות קרובות')),
+      h('button.btn.quiet.press', { on: { click: async () => { await addWidget('today'); paintW(); } } }, icon('plus'), 'וידג׳ט תזכורות קרובות')),
     h('h3.set-sec', 'קיצורי מקלדת'),
     h('section.set-card', keysList()),
     h('h3.set-sec', 'עדכונים'),

@@ -23,6 +23,19 @@ const about = async () => ({ platform: P.platform, host: (await P.host?.().catch
 
 // ------------------------------------------------------------------ the QR on the sign-in screen
 
+// The first code is asked for as soon as the app starts on a computer that was signed out, while
+// sign-in state still loads: the server call (often a cold start) runs alongside instead of after it.
+let early = null;
+export function prefetchPair() {
+  early = { at: Date.now(), p: about().then((a) => call('pairStart', a)) };
+  early.p.catch(() => {});
+}
+function takeEarly() {
+  const e = early;
+  early = null;
+  return e && Date.now() - e.at < 60e3 ? e.p : null;
+}
+
 /** The QR panel; it renews its code by itself a few times, then waits for a click. */
 export function qrPanel() {
   const box = h('div.qr-box');
@@ -46,7 +59,7 @@ export function qrPanel() {
     box.replaceChildren(h('i.qr-spin'));
     note.textContent = '';
     let pair;
-    try { pair = await call('pairStart', await about()); } catch {
+    try { pair = await (takeEarly() || call('pairStart', await about())); } catch {
       box.replaceChildren(retry('לנסות שוב'));
       note.textContent = 'אין חיבור לשרת כרגע';
       return;

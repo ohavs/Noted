@@ -23,8 +23,9 @@ fn place(app: &AppHandle, h: f64) {
 }
 
 /// A reminder rang in the app window: show it (or add it to the popup).
+/// Async: it may create the window, which deadlocks from a sync command on Windows (see widgets.rs).
 #[tauri::command]
-pub fn ring_show(app: AppHandle, item: Value) -> Result<(), String> {
+pub async fn ring_show(app: AppHandle, item: Value) -> Result<(), String> {
     let id = item.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
     {
         let st = app.state::<Ring>();
