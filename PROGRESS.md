@@ -1,6 +1,10 @@
 # PROGRESS — noted
 
 ## Now
+- **2026-12-09 — Windows desktop-v0.1.7: תיקון "האתר לא הצליח להתחבר לענן" + אייקון להתקנה + פונט**.
+  - הבאג: esbuild (splitting) שם את `main.js` ב-chunk משותף שרץ לפני גוף `setup.js` → `P.config` של האתר (`/__/firebase/init.json`) → כשל. תיקון: `desktop/ui/app.js` טוען את main/keys ב-`await import()` אחרי setup. שוחזר ונבדק ב-Playwright מקומית (מגיע למסך ה-QR).
+  - `installerIcon` = `icons/icon.ico` (היה אייקון NSIS ברירת מחדל). ה-exe/מגש/חלון כבר עם האייקון.
+  - פונט ברירת מחדל באתר וב-Windows: "צפוף" (Karantina + Heebo) כמו באנדרואיד; ראשון בבורר. מי שבחר אחר — נשאר.
 - **2026-12-09 — התחברות במחשב בסריקת QR + מכשירים מקושרים (כמו WhatsApp Web) — APK v0.2.113, Windows desktop-v0.1.4, פונקציות + חוקים נפרסו (לא נבדק)**. בקשת הבעלים: להתחבר ממחשב בעבודה בלי להקליד שם אימייל/סיסמה; ניתוק מרחוק מהטלפון; שם לכל מכשיר; אישור לפני ניתוק.
   - שרת `functions/linked.js`: `pairStart` (בלי חשבון → id ל-QR + secret שנשאר במחשב, 3 דק׳), `pairApprove` (הטלפון; לא מסשן מקושר) → `users/{uid}/linked/{dev}` + custom token עם claim `dev`, `pairClaim` (id+secret → token), `linkSession` (התחברות Google במחשב/אתר → גם היא הופכת למכשיר מקושר). `pairs/{id}` קריא לכל אחד (סטטוס בלבד), `pairSecrets` — שרת בלבד.
   - חוקים: `me()` מחזיר uid לסשן עם `dev` רק כל עוד `users/{uid}/linked/{dev}` קיים → ניתוק מהטלפון = חסימה מיידית. מכשיר מקושר: רואה את הרשימה, מעדכן רק `lastSeen` שלו, מוחק רק את עצמו (התנתקות). שם — רק מהטלפון. (`devices` כבר תפוס לטוקני FCM — לכן `linked`.)
