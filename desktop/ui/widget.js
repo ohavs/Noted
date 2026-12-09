@@ -12,7 +12,8 @@ let data = null;
 let adding = ''; // the line being typed survives updates
 
 applyMotion();
-listen('widget-data', ({ payload }) => { data = payload; paint(); });
+// every widget hears every widget-data: keep only ours
+listen('widget-data', ({ payload }) => { if (payload?.id !== id) return; data = payload; paint(); });
 emitTo('main', 'widget-ready', { id });
 
 function theme(t) {

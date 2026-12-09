@@ -5,7 +5,7 @@
   "identifier": "com.ohav.noted.desktop",
   "build": {
     "frontendDist": "../dist",
-    "beforeBuildCommand": "npm run build --prefix .."
+    "beforeBuildCommand": "npm run build"
   },
   "app": {
     "withGlobalTauri": true,

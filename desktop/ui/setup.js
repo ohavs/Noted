@@ -93,7 +93,7 @@ function todayData() {
   });
 }
 function push(w) {
-  const base = { theme: themeOf(), layer: w.layer, kind: w.kind };
+  const base = { id: w.id, theme: themeOf(), layer: w.layer, kind: w.kind };
   let data;
   if (!S.user) data = { ...base, state: 'signed-out' };
   else if (!S.ready.notes) data = { ...base, state: 'loading' };
