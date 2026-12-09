@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 
 const watch = process.argv.includes('--dev');
 await build({
-  entryPoints: { app: 'src/main.js', tv: 'src/tv.js' },
+  entryPoints: { app: 'src/main.js', tv: 'src/tv.js', 'desktop-login': 'src/desktop-login.js' },
   outdir: 'public',
   bundle: true,
   format: 'esm',

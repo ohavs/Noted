@@ -13,7 +13,7 @@ export function h(sel, attrs, ...kids) {
     if (v == null || v === false) continue;
     if (k === 'on') for (const [ev, f] of Object.entries(v)) el.addEventListener(ev, f);
     else if (k === 'html') el.innerHTML = v;
-    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k === 'style' && typeof v === 'object') for (const [sk, sv] of Object.entries(v)) { if (sk.startsWith('--')) el.style.setProperty(sk, sv); else el.style[sk] = sv; }
     else if (k === 'dataset') Object.assign(el.dataset, v);
     else el.setAttribute(k, v === true ? '' : v);
   }

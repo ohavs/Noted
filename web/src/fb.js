@@ -5,11 +5,12 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAut
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import { getFunctions } from 'firebase/functions';
+import { P } from './platform.js';
 
 export const fb = { app: null, auth: null, db: null, storage: null, fns: null };
 
 export async function boot() {
-  const cfg = await (await fetch('/__/firebase/init.json')).json();
+  const cfg = await P.config();
   fb.app = initializeApp(cfg);
   fb.auth = getAuth(fb.app);
   let cache;
@@ -23,6 +24,7 @@ export async function boot() {
 export function onUser(cb) { return onAuthStateChanged(fb.auth, cb); }
 
 export async function signIn() {
+  if (P.signIn) return P.signIn(fb.auth);
   const p = new GoogleAuthProvider();
   p.setCustomParameters({ prompt: 'select_account' });
   try { await signInWithPopup(fb.auth, p); } catch (e) {

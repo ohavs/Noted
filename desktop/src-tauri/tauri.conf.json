@@ -1,0 +1,51 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "noted",
+  "version": "0.1.0",
+  "identifier": "com.ohav.noted.desktop",
+  "build": {
+    "frontendDist": "../dist",
+    "beforeBuildCommand": "npm run build --prefix .."
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "noted",
+        "width": 1180,
+        "height": 780,
+        "minWidth": 420,
+        "minHeight": 480,
+        "center": true,
+        "visible": false,
+        "dragDropEnabled": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"
+      }
+    ],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "noted",
+    "shortDescription": "noted — הפתקים שלך, על המחשב",
+    "category": "Productivity",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "createUpdaterArtifacts": true,
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["Hebrew", "English"],
+        "displayLanguageSelector": false
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk5RUJDQUIwOTcwOEJGQzEKUldUQnZ3aVhzTXJybWVUbjdpenl1M3htWXdQUVI5MlliamxHVzB2bFZDcFR1L3Mwa28xQ25ORkYK",
+      "endpoints": ["https://github.com/ohavs/Noted/releases/download/desktop/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  }
+}

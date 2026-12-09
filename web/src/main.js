@@ -5,6 +5,7 @@ import { toHTML, clean, esc } from './rich.js';
 import { openEditor } from './editor.js';
 import { openReminder, startRinging, agenda, reminderChip, placeChip } from './reminders.js';
 import { openScreens, connectScreen, addToScreen } from './screens.js';
+import { P } from './platform.js';
 
 export const CAT_ICONS = {
   folder: 'folder-simple', home: 'house', work: 'briefcase', ideas: 'lightbulb', heart: 'heart', trips: 'map-trifold', cart: 'shopping-cart',
@@ -29,6 +30,7 @@ const app = $('#app');
     if (u) { start(u); showApp(); } else { stop(); showGate(); }
   });
   S.listeners.add(render);
+  S.listeners.add((w) => P.onChange.forEach((f) => f(w)));
   addEventListener('popstate', route);
 })();
 
@@ -331,6 +333,7 @@ export function noteMenu(n) {
       row('bell', 'תזכורת', () => openReminder(n.id)),
       row('folder-simple', 'העברה לקטגוריה', () => moveNote(n)),
       row('television-simple', 'הצגה במסך', () => addToScreen(n)),
+      ...P.noteRows.flatMap((f) => f(n, row)),
       row(n.archived ? 'tray-arrow-up' : 'archive', n.archived ? 'הוצאה מהארכיון' : 'ארכיון', () => { setMeta(n, { archived: !n.archived }); toast(n.archived ? 'הוצא מהארכיון' : 'הועבר לארכיון', { icon: 'archive', action: 'ביטול', onAction: () => setMeta(n, { archived: n.archived }) }); }),
       row('trash', 'העברה לסל', () => { setMeta(n, { trashedAt: Date.now() }); toast('הפתק הועבר לסל', { icon: 'trash', action: 'ביטול', onAction: () => setMeta(n, { trashedAt: null }) }); }, true),
     ],
@@ -371,8 +374,9 @@ function settingsView() {
     h('section.set-card', h('div.accents', ...['fire', 'forest', 'ink', 'plum'].map((a) => h(`button.accent-dot.press${settings.get('accent', 'fire') === a ? '.on' : ''}`, { 'data-a': a, 'aria-label': a, on: { click: () => { settings.set('accent', a); applyTheme(); renderView(); } } })))),
     h('h3.set-sec', 'גופן'),
     h('section.set-card', seg('font', [['soft', 'רך'], ['editorial', 'עיתונאי'], ['condensed', 'צפוף']], 'soft')),
-    h('h3.set-sec', 'התראות בדפדפן'),
-    h('section.set-card',
+    ...P.settings.flatMap((f) => f()),
+    P.desktop ? null : h('h3.set-sec', 'התראות בדפדפן'),
+    P.desktop ? null : h('section.set-card',
       h('p.set-text', 'כשהאתר פתוח, תזכורות מצלצלות גם כאן. הטלפון והשעון מצלצלים תמיד — גם כשהאתר סגור.'),
       notif === 'granted' ? h('div.set-ok', icon('check-circle', true), 'מאושר') :
         notif === 'unsupported' ? h('div.set-text', 'הדפדפן לא תומך בהתראות') :

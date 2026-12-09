@@ -1,0 +1,96 @@
+name: Windows app
+
+on:
+  push:
+    branches: [main, 'ccr-*']
+    paths:
+      - 'desktop/**'
+      - 'web/src/**'
+      - 'web/public/*.css'
+      - 'web/public/vendor/**'
+      - 'web/public/tones/**'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Install
+        run: |
+          npm ci --prefix web --silent
+          npm ci --prefix desktop --silent
+
+      - name: Firebase config (public, served by the site)
+        run: curl -fsS https://noted-ce451.web.app/__/firebase/init.json -o desktop/ui/firebase.json
+
+      - name: Version
+        id: v
+        run: |
+          VER="0.1.${{ github.run_number }}"
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+          node -e "const f='desktop/src-tauri/tauri.conf.json',fs=require('fs');const c=JSON.parse(fs.readFileSync(f));c.version='$VER';fs.writeFileSync(f,JSON.stringify(c,null,2))"
+          sed -i "0,/^version = .*/s//version = \"$VER\"/" desktop/src-tauri/Cargo.toml
+
+      - name: Build
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        working-directory: desktop
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not set — building without in-app updates"
+            npx tauri build --ci --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          else
+            npx tauri build --ci
+          fi
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER="${{ steps.v.outputs.ver }}"
+          DIR=desktop/src-tauri/target/release/bundle/nsis
+          EXE="$DIR/noted_${VER}_x64-setup.exe"
+          ls -la "$DIR"
+          cp "$EXE" "noted-setup.exe"
+          gh release create "desktop-v$VER" "$EXE" noted-setup.exe \
+            --target "$GITHUB_SHA" --latest=false \
+            --title "noted למחשב $VER" \
+            --notes "התקנה: מורידים את noted-setup.exe ומריצים. אם Windows מציג \"Windows protected your PC\" — More info → Run anyway."
+          # the app checks for updates at a fixed place: the "desktop" release's latest.json
+          if [ -f "$EXE.sig" ]; then
+            node -e "
+              const fs=require('fs');
+              fs.writeFileSync('latest.json', JSON.stringify({
+                version: '$VER', notes: '', pub_date: new Date().toISOString(),
+                platforms: { 'windows-x86_64': {
+                  signature: fs.readFileSync('$EXE.sig','utf8').trim(),
+                  url: 'https://github.com/${{ github.repository }}/releases/download/desktop-v$VER/noted_${VER}_x64-setup.exe' } } }, null, 2));"
+            gh release view desktop >/dev/null 2>&1 || gh release create desktop --target "$GITHUB_SHA" --latest=false --prerelease \
+              --title "noted למחשב — הגרסה האחרונה" --notes "הקובץ שהאפליקציה במחשב בודקת כדי להתעדכן. ההתקנה עצמה — ב-noted-setup.exe."
+            gh release upload desktop latest.json noted-setup.exe --clobber
+          fi

@@ -4,6 +4,7 @@ import { S, setReminder, removeReminder, removePlaceReminder, restorePlaceRemind
 import { h, $, $$, icon, sheet, toast, haptic, animate, fmtRel, fmtShort, hm, DAYS, DAYS_FULL, MONTHS, dayDiff, settings } from './ui.js';
 import { parseRule, repeatText, dueAt, occAt, fromLocal } from './repeat.js';
 import { clean } from './rich.js';
+import { P } from './platform.js';
 
 export function reminderChip(r, small = false) {
   const due = dueAt(r);
@@ -174,6 +175,7 @@ function untilText(d) {
 }
 
 function askNotify() {
+  if (P.desktop) return;
   if (!('Notification' in window) || Notification.permission !== 'default' || settings.get('askedNotify')) return;
   settings.set('askedNotify', true);
   toast('שהתזכורת תצלצל גם בדפדפן?', { icon: 'bell', action: 'לאשר', ms: 7000, onAction: () => Notification.requestPermission() });
@@ -240,6 +242,7 @@ function ring(r) {
   const line = r.blockId ? n.blocks.find((b) => b.id === r.blockId) : null;
   if (line?.done && parseRule(r.rule).kind === 'none') return;
   const title = clean(line?.text || n.title).trim() || 'תזכורת';
+  if (P.ring?.({ id: r.id, noteId: n.id, title, body: line ? clean(n.title) : '', sticky: !!r.sticky, color: n.color })) return;
   try { audio = audio || new Audio(); audio.src = `/tones/${TONES[settings.get('tone', 'bell')] || 'tone_bell'}.ogg`; audio.play().catch(() => {}); } catch { /* */ }
   if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
     const nt = new Notification(title, { body: line ? clean(n.title) : '', tag: r.id, icon: '/icon-192.png', requireInteraction: !!r.sticky });
