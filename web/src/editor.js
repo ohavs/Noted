@@ -322,6 +322,15 @@ function keys(e, b, el) {
     if (k === 'b' || k === 'נ') { e.preventDefault(); inline('bold'); }
     if (k === 'i' || k === 'ן') { e.preventDefault(); inline('italic'); }
     if (k === 'u' || k === 'ו') { e.preventDefault(); inline('underline'); }
+    // by physical key, so they work in Hebrew too
+    const BY_CODE = e.shiftKey
+      ? { KeyX: () => inline('strikeThrough'), Digit7: () => setType('Num'), Digit8: () => setType('Bullet'), Digit9: () => setType('Check'), Period: () => setType('Quote') }
+      : {};
+    if (BY_CODE[e.code]) { e.preventDefault(); BY_CODE[e.code](); }
+  }
+  if ((e.ctrlKey || e.metaKey) && e.altKey && !e.shiftKey) {
+    const t = { Digit0: 'P', Digit1: 'H1', Digit2: 'H2', Digit3: 'H3' }[e.code];
+    if (t) { e.preventDefault(); if (t === 'P') { if (b.type !== 'P') setType(b.type); } else setType(t); }
   }
 }
 
