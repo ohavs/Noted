@@ -15,7 +15,7 @@
   - התחברות: האפליקציה מאזינה פעם אחת על 127.0.0.1 → פותחת בדפדפן `https://noted-ce451.web.app/desktop-login.html?port&state` → Google שם (דומיין מורשה) → הטוקנים חוזרים ל-127.0.0.1 → `signInWithCredential`. בלי OAuth client חדש.
   - Firebase config: CI מוריד מ-`/__/firebase/init.json` של האתר אל `desktop/ui/firebase.json` (לא ב-git).
   - CI: `.github/workflows/desktop.yml` (windows-latest) → release `desktop-v0.1.<run>` עם `noted-setup.exe` (`--latest=false`, כדי לא לשבור את "בדוק עדכונים" באנדרואיד). בלי הסודות — נבנה בלי עדכונים מתוך האפליקציה.
-  - סודות נדרשים (לא הוגדרו — ה-proxy חוסם Actions secrets): `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. המפתח הציבורי כבר ב-`tauri.conf.json`; אם המפתח הפרטי אבד — לייצר זוג חדש (`npx tauri signer generate`) ולהחליף את ה-pubkey.
+  - סודות (הוגדרו ע״י הבעלים 2026-12-09; desktop-v0.1.5 ראשונה עם עדכון מתוך האפליקציה): `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. המפתח הציבורי כבר ב-`tauri.conf.json`; אם המפתח הפרטי אבד — לייצר זוג חדש (`npx tauri signer generate`) ולהחליף את ה-pubkey.
   - תוקן גם באתר: `h()` לא הציב משתני CSS (`--c`) — פס הצבע בתזכורות לא הופיע.
   - הבא: בדיקה על Windows (התחברות, וידג'טים שקופים, Win+D, צליל בחלון התזכורת, עדכון), עורך עם קיצורי עיצוב (Ctrl+B/I/U), גרירת פתק לסידור, מצב "פתק דביק" שקוף.
 - **2026-12-01 — v0.2.112** — בלוק הזמן בגיליון התזכורת תמיד מוביל עם "בעוד שעה" (בלילה: "מחר בבוקר"). סדר הזמנים קבוע ולא נלמד: ה-`ans_t:*` ×100 גרם ל"הערב" לנצח.
