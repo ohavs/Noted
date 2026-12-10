@@ -105,26 +105,28 @@ internal fun ShopList(
     val haptics = Noted.haptics
     val overlays = LocalOverlays.current
     val list = rememberLazyListState()
-    // ticked a moment ago: still shown where it was (id → its state before the tick)
+    // ticked a moment ago: its tick draws right away, but it stays where it was (id → its state
+    // before the tick) until the pause is over — then every row waiting glides to its place together
     val settling = remember { mutableStateMapOf<String, Boolean>() }
 
     LaunchedEffect(state.sinking) {
         val id = state.sinking?.first ?: return@LaunchedEffect
         delay(SETTLE_MS)
-        settling.remove(id)
+        settling.clear()
         state.sink(id)
     }
 
     val items = state.blocks.filter { it.type == BlockType.Check && it.shopKey.isEmpty() && it.text.isNotBlank() }
-    fun done(b: EdBlock) = settling[b.id] ?: b.done
-    val open = items.filter { !done(it) }
-    val cart = items.filter { done(it) }
+    /** Where the row is shown (its place before a tick that's still settling). */
+    fun placed(b: EdBlock) = settling[b.id] ?: b.done
+    val open = items.filter { !placed(it) }
+    val cart = items.filter { placed(it) }
     val groups = open.groupBy { Shop.categoryOf(it.text, it.extra) }
     val hidden = state.blocks.count { it.type != BlockType.Check && it.shopKey.isEmpty() && (it.type !in TEXT_TYPES || it.text.isNotBlank()) }
 
     fun toggle(b: EdBlock) {
         if (state.readOnly) return
-        settling[b.id] = b.done
+        if (b.id !in settling) settling[b.id] = b.done
         if (b.done) haptics.light() else haptics.confirm()
         state.toggleCheck(b)
     }
@@ -144,7 +146,7 @@ internal fun ShopList(
         item("head") {
             Column {
                 head()
-                Progress(cart.size, items.size, onDepts = if (state.readOnly) null else ({ haptics.light(); deptsSheet(overlays, state, toasts) }))
+                Progress(items.count { it.done }, items.size, onDepts = if (state.readOnly) null else ({ haptics.light(); deptsSheet(overlays, state, toasts) }))
             }
         }
         if (items.isEmpty()) item("empty") { Empty(state.readOnly) }
@@ -154,13 +156,13 @@ internal fun ShopList(
                 Dept(k, rows.size, Modifier.animateItem()) { if (!state.readOnly) { haptics.medium(); deptsSheet(overlays, state, toasts) } }
             }
             items(rows, key = { it.id }) { b ->
-                ItemRow(state, media, b, done(b), Modifier.animateItem(), onToggle = { toggle(b) }) { itemSheet(overlays, state, media, toasts, b.id) }
+                ItemRow(state, media, b, b.done, Modifier.animateItem(), onToggle = { toggle(b) }) { itemSheet(overlays, state, media, toasts, b.id) }
             }
         }
         if (cart.isNotEmpty()) {
             item("d:cart") { CartHeader(state, toasts, cart.size, Modifier.animateItem()) }
             if (state.cartOpen) items(cart, key = { it.id }) { b ->
-                ItemRow(state, media, b, done(b), Modifier.animateItem(), onToggle = { toggle(b) }) { itemSheet(overlays, state, media, toasts, b.id) }
+                ItemRow(state, media, b, b.done, Modifier.animateItem(), onToggle = { toggle(b) }) { itemSheet(overlays, state, media, toasts, b.id) }
             }
         }
         if (hidden > 0) item("hidden") {
