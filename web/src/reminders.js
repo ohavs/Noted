@@ -251,21 +251,42 @@ export function startRinging() {
   setInterval(check, 15000);
   setTimeout(check, 2500);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+  S.listeners.add((what) => { if (what === 'reminders') check(); });
 }
 
-async function check() {
+// The phone rings on the dot and moves the reminder on (fired / next occurrence) right away, so by
+// the time this side looks, the cloud may no longer say it's due. Keep the last pending time seen for
+// each one: if it was due (or about to be) when it changed, it rang elsewhere — ring here too.
+const seen = new Map(); // id → { r, due }
+let timer = 0;
+function check() {
   if (!S.user) return;
   const now = Date.now();
+  const fire = (r, due) => {
+    const key = `${r.id}@${due}`;
+    if (rung.has(key)) return false;
+    rung.add(key);
+    // long overdue (the app was closed): just move it on, the phone already rang
+    if (now - due < 10 * 60e3) ring(r);
+    return true;
+  };
+  for (const [id, { r, due }] of seen) {
+    const cur = S.reminders.get(id);
+    if (cur && dueAt(cur) === due) continue;
+    seen.delete(id);
+    if (due <= now + 20e3) fire(r, due); // changed at (or a moment before) its time: it rang on another device
+  }
+  let soonest = Infinity;
   for (const r of S.reminders.values()) {
     const due = dueAt(r);
-    if (due == null || due > now + 1000) continue;
-    const key = `${r.id}@${due}`;
-    if (rung.has(key)) continue;
-    rung.add(key);
-    // long overdue (the site was closed): just move it on, the phone already rang
-    if (now - due < 10 * 60e3) ring(r);
-    advanceReminder(r, now).catch(() => {});
+    if (due == null) continue;
+    if (due > now + 1000) { seen.set(r.id, { r, due }); soonest = Math.min(soonest, due); continue; }
+    seen.delete(r.id);
+    if (fire(r, due)) advanceReminder(r, now).catch(() => {});
   }
+  // on the second, not on the next 15 s tick
+  clearTimeout(timer);
+  if (soonest - now < 15000) timer = setTimeout(check, Math.max(0, soonest - now + 50));
 }
 
 function ring(r) {
