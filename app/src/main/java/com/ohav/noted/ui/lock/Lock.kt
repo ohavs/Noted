@@ -254,7 +254,8 @@ fun LockHost(app: NotedApp, state: LockState, overlays: Overlays) {
         androidx.compose.runtime.snapshotFlow { p.value }.collect { overlays.blur = it.coerceIn(0f, 1f) }
     }
     DisposableEffect(Unit) { onDispose { stopBio() } }
-    BackHandler(enabled = state.req != null) { dismiss() }
+    // afresh for each request, so it outranks the screen under it
+    state.req?.let { req -> androidx.compose.runtime.key(req) { BackHandler { dismiss() } } }
 
     val r = shown ?: return
     val title = when (step) {

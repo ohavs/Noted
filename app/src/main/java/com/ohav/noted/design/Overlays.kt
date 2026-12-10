@@ -1,6 +1,7 @@
 package com.ohav.noted.design
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.key
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -142,7 +143,9 @@ fun SheetHost(state: SheetState) {
         p.animateTo(if (state.open) 1f else 0f, Motion.glide())
         if (!state.open) { state.content = null; state.footer = null }
     }
-    BackHandler(enabled = state.open) { scope.launch { state.dismiss() } }
+    // registered afresh each time it opens: the newest back callback wins, so a sheet always beats the
+    // screen under it (an always-there handler, merely enabled, lost to the editor's / a tab's)
+    if (state.open) key(state.gen) { BackHandler { scope.launch { state.dismiss() } } }
     val content = state.content ?: return
 
     val drag = rememberDraggableState { dy ->
@@ -265,7 +268,8 @@ fun DialogHost(state: DialogState) {
         p.animateTo(if (state.visible) 1f else 0f, Motion.touch())
         if (!state.visible) state.req = null
     }
-    BackHandler(enabled = state.visible) { state.finish(false) }
+    // afresh on each dialog, so it outranks whatever sheet or screen is under it
+    if (state.visible) key(state.req) { BackHandler { state.finish(false) } }
     val r = state.req ?: return
     Box(Modifier.fillMaxSize()) {
         Box(
