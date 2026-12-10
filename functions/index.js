@@ -7,7 +7,8 @@
  *    per note in `pending/{note}` and sent once, 2 minutes after the first change; joins go
  *    out right away. Ticking a line off doesn't notify.
  */
-const { onDocumentWritten } = require('firebase-functions/v2/firestore');
+const { onDocumentWritten, onDocumentCreated } = require('firebase-functions/v2/firestore');
+const { getAuth } = require('firebase-admin/auth');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { setGlobalOptions, logger } = require('firebase-functions/v2');
 const { initializeApp } = require('firebase-admin/app');
@@ -190,9 +191,10 @@ exports.noteWritten = onDocumentWritten('notes/{id}', async (ev) => {
     for (const [uid, keys] of Object.entries(changes(before, after))) await queue(id, uid, { lines: [...keys] });
   }
 
-  // someone joined by link (not brought in by a folder)
+  // someone joined by link (not brought in by a folder, not added by email — they get their own message)
   const via = after.via || [];
-  const joined = members.filter((u) => !(before.memberIds || []).includes(u) && !via.includes(u));
+  const mailed = String(after.inv || '').startsWith('mail:');
+  const joined = mailed ? [] : members.filter((u) => !(before.memberIds || []).includes(u) && !via.includes(u));
   for (const j of joined) {
     const title = clean(after.title) || 'פתק משותף';
     const body = `${first(after.people?.[j]?.n)} · הצטרפות חדשה לפתק`;
@@ -324,3 +326,76 @@ for (const col of ['places', 'placeReminders']) {
 }
 Object.assign(exports, require('./account'));
 Object.assign(exports, require('./linked'));
+
+// ------------------------------------------------------------------ invites by email
+
+const emailOf = (s) => String(s || '').trim().toLowerCase();
+
+/**
+ * Puts [uid] on what invite [inv] opens (a note or a folder) with its role, the way joining by
+ * link would, and tells them on their devices. The invite is marked as used.
+ */
+async function grant(invRef, inv, uid) {
+  const user = await getAuth().getUser(uid);
+  const person = { n: user.displayName || (user.email || '').split('@')[0], p: user.photoURL || null };
+  const isFolder = !!inv.folder;
+  const ref = db.doc(isFolder ? `folders/${inv.folder}` : `notes/${inv.note}`);
+  const s = await ref.get();
+  if (!s.exists || s.get('owner') !== inv.by) {
+    await invRef.update({ state: 'gone' });
+    return;
+  }
+  const doc = s.data();
+  if (!(doc.memberIds || []).includes(uid)) {
+    await ref.update({
+      memberIds: FieldValue.arrayUnion(uid),
+      [`members.${uid}`]: inv.role === 'viewer' ? 'viewer' : 'editor',
+      [`people.${uid}`]: person,
+      inv: `mail:${invRef.id}`,
+    });
+  }
+  await invRef.update({ state: 'added', uid, name: person.n, at: FieldValue.serverTimestamp() });
+  const title = clean(isFolder ? doc.name : doc.title) || (isFolder ? 'תיקייה משותפת' : 'פתק משותף');
+  const what = isFolder ? 'תיקייה' : 'פתק';
+  await send(uid, {
+    kind: 'shared', note: isFolder ? '' : inv.note, folder: isFolder ? inv.folder : '', title,
+    body: `${first(inv.from)} שיתף/ה איתך ${what} · ${inv.role === 'viewer' ? 'לצפייה' : 'לעריכה'}`,
+  });
+}
+
+/** An invite with an email address: that person is added right away, or once they sign up. */
+exports.inviteCreated = onDocumentCreated('invites/{token}', async (ev) => {
+  const inv = ev.data.data();
+  const to = emailOf(inv.to);
+  if (!to) return;
+  let uid = null;
+  try {
+    uid = (await getAuth().getUserByEmail(to)).uid;
+  } catch (e) {
+    if (e.code !== 'auth/user-not-found') throw e;
+  }
+  if (!uid) {
+    await ev.data.ref.update({ state: 'waiting' });
+    return;
+  }
+  if (uid === inv.by) {
+    await ev.data.ref.update({ state: 'self' });
+    return;
+  }
+  await grant(ev.data.ref, inv, uid);
+});
+
+/** Someone's first sign-in: invites waiting for their email address come in. */
+exports.userCreated = onDocumentCreated('users/{uid}', async (ev) => {
+  const uid = ev.params.uid;
+  let email = emailOf(ev.data.get('email'));
+  if (!email) email = emailOf((await getAuth().getUser(uid)).email);
+  if (!email) return;
+  const s = await db.collection('invites').where('to', '==', email).where('state', '==', 'waiting').get();
+  const now = Date.now();
+  for (const d of s.docs) {
+    const inv = d.data();
+    if (inv.exp && inv.exp.toMillis() < now) continue;
+    await grant(d.ref, inv, uid).catch((e) => logger.warn('invite', d.id, e.message));
+  }
+});

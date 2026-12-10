@@ -94,7 +94,8 @@ object MediaExtra {
         BlockType.Voice -> listOfNotNull(voice(b.extra)?.f)
         BlockType.Link -> listOfNotNull(link(b.extra)?.img?.ifEmpty { null })
         BlockType.Draw -> listOfNotNull(drawing(b.extra)?.strokes)
-        else -> emptyList()
+        // a text line's own picture
+        else -> if (b.extra.isEmpty()) emptyList() else pics(b.extra).map { it.f }
     }
 }
 

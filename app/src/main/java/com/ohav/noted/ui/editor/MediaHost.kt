@@ -19,6 +19,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -117,7 +119,13 @@ class MediaHost(
     var recording by mutableStateOf(false)
         private set
 
-    private fun mark() { anchor = state.focused }
+    private fun mark() { anchor = state.focused; lineTarget = null }
+
+    /** The picker's result goes onto this line as its own small picture (instead of a block). */
+    var lineTarget: String? = null
+
+    /** Camera or gallery for line [id]'s picture. */
+    fun linePic(id: String, camera: Boolean) { lineTarget = id; if (camera) launchCamera() else launchGallery() }
 
     fun gallery() { mark(); launchGallery() }
     fun camera() { mark(); launchCamera() }
@@ -156,9 +164,12 @@ class MediaHost(
     internal fun addUris(uris: List<Uri>, doc: Boolean) {
         if (uris.isEmpty()) return
         val at = anchor
+        val line = lineTarget
+        lineTarget = null
         scope.launch {
-            val pics = uris.mapNotNull { Media.importImage(ctx, it, doc) }
+            val pics = (if (line != null) uris.take(1) else uris).mapNotNull { Media.importImage(ctx, it, doc) }
             if (pics.isEmpty()) toasts.show("לא הצלחנו לטעון את התמונה", Ph.WarningCircle)
+            else if (line != null) { state.setLinePic(line, pics.first()); haptics.confirm() }
             else { state.addPics(at, pics); haptics.confirm() }
         }
     }
@@ -227,11 +238,28 @@ fun rememberMediaHost(state: EditorState, toasts: ToastState): MediaHost {
 /** The picture sheet: camera, gallery, document scan. */
 fun MediaHost.imageSheet(overlays: com.ohav.noted.design.Overlays) {
     anchor = state.focused
+    lineTarget = null
+    // a written line (a shopping item, a task): its own small picture, or a picture block in the note
+    val line = state.current?.takeIf { it.type in TEXT_TYPES && it.text.isNotBlank() }
     overlays.sheet.show("תמונה") {
+        if (line != null) {
+            LinePicRows(this@imageSheet, overlays, line)
+            androidx.compose.foundation.layout.Spacer(Modifier.height(14.dp))
+            Text("בפתק", style = Noted.type.section, color = Noted.colors.ink3, modifier = Modifier.padding(bottom = 6.dp))
+        }
         SheetRow(Ph.Camera, "צילום") { overlays.sheet.close(); launchCamera() }
         SheetRow(Ph.Images, "מהגלריה") { overlays.sheet.close(); launchGallery() }
         SheetRow(Ph.Scan, "סריקת מסמך", last = true) { overlays.sheet.close(); launchScan() }
     }
+}
+
+/** "To this line": camera / gallery for [line]'s own small picture. */
+@Composable
+fun LinePicRows(host: MediaHost, overlays: com.ohav.noted.design.Overlays, line: EdBlock) {
+    val name = line.text.trim().replace('\n', ' ').let { if (it.length > 22) it.take(21) + "…" else it }
+    Text("לשורה ״$name״ — תמונה קטנה בסוף השורה", style = Noted.type.section, color = Noted.colors.ink3, modifier = Modifier.padding(bottom = 6.dp))
+    SheetRow(Ph.Camera, "צילום לשורה") { overlays.sheet.close(); host.linePic(line.id, camera = true) }
+    SheetRow(Ph.Images, "מהגלריה לשורה", last = true) { overlays.sheet.close(); host.linePic(line.id, camera = false) }
 }
 
 /** Sheet asking for an address: a new link card under the focused line. */

@@ -160,7 +160,7 @@ fun PicGrid(pics: List<Pic>, modifier: Modifier = Modifier, corner: Dp = 16.dp, 
  * [onRemove] takes the current picture out of its block.
  */
 @Composable
-fun ImageViewer(pics: List<Pic>, start: Int, onClose: () -> Unit, onRemove: (Int) -> Unit) {
+fun ImageViewer(pics: List<Pic>, start: Int, onClose: () -> Unit, onRemove: ((Int) -> Unit)?) {
     val haptics = Noted.haptics
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -214,7 +214,8 @@ fun ImageViewer(pics: List<Pic>, start: Int, onClose: () -> Unit, onRemove: (Int
             Spacer(Modifier.weight(1f))
             if (pics.size > 1) Text("${pager.currentPage + 1} / ${pics.size}", style = Noted.type.meta, color = Color.White.copy(alpha = .8f))
             Spacer(Modifier.weight(1f))
-            ViewerBtn(Ph.Trash, "הסרה") { haptics.medium(); onRemove(pager.currentPage) }
+            if (onRemove != null) ViewerBtn(Ph.Trash, "הסרה") { haptics.medium(); onRemove(pager.currentPage) }
+            else Spacer(Modifier.size(48.dp))
         }
         Spacer(Modifier.navigationBarsPadding())
     }
@@ -286,4 +287,20 @@ fun picRatio(ctx: Context, name: String): Float {
     val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(Media.file(ctx, name).path, o)
     return if (o.outWidth > 0 && o.outHeight > 0) o.outWidth.toFloat() / o.outHeight else 1f
+}
+
+/** A line's own picture, small; a tap opens it full screen over everything (in a window of its own). */
+@Composable
+fun LineThumb(pic: Pic, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 30.dp) {
+    val haptics = Noted.haptics
+    var open by remember { mutableStateOf(false) }
+    MediaImage(
+        pic.f,
+        modifier.size(size).press(scale = .9f) { haptics.light(); open = true }.clip(Squircle(size * .3f)),
+        maxPx = 160,
+    )
+    if (open) androidx.compose.ui.window.Dialog(
+        onDismissRequest = { open = false },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) { ImageViewer(listOf(pic), 0, onClose = { open = false }, onRemove = null) }
 }

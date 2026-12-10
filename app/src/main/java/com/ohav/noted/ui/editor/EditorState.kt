@@ -62,7 +62,8 @@ class EdBlock(val id: String, type: BlockType, text: String, done: Boolean, inde
     fun toBlock() = Block(
         id, type, if (type in TEXT_TYPES) text else "", done, indent,
         if (type in TEXT_TYPES) spans else emptyList(),
-        if (type in MEDIA_TYPES) extra else "",
+        // media payload, or a text line's own small picture
+        if (type in MEDIA_TYPES || type in TEXT_TYPES) extra else "",
     )
 
     companion object {
@@ -285,7 +286,16 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
         }
     }
 
+    /** The last Enter: block id → when. Some keyboards deliver the same Enter twice to the row it left. */
+    private var lastSplit: Pair<String, Long> = "" to 0L
+
     private fun split(b: EdBlock, newText: String, spans: List<Span>) {
+        val now = System.nanoTime() / 1_000_000
+        if (lastSplit.first == b.id && now - lastSplit.second < 600) {
+            b.setText(b.text, b.sel.max)
+            return
+        }
+        lastSplit = b.id to now
         val lines = newText.split('\n')
         // Enter on an empty list row / quote / heading leaves that format instead of adding a row
         if (lines.size == 2 && lines[0].isEmpty() && lines[1].isEmpty() && b.type != BlockType.P) {
@@ -381,6 +391,28 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
         val n = (b.indent + by).coerceIn(0, 3)
         if (n == b.indent) return
         record(true); b.indent = n; changed()
+    }
+
+    /**
+     * A tap under the last block: keep writing there. An empty last row takes the caret; after a
+     * list (checkbox / bullet / number) the new row continues that list.
+     */
+    fun tapBelow() {
+        val last = blocks.lastOrNull()
+        if (last != null && last.type in TEXT_TYPES && last.text.isEmpty()) {
+            // an empty paragraph right under a list becomes the list's next row
+            val prev = blocks.getOrNull(blocks.lastIndex - 1)
+            if (last.type == BlockType.P && prev != null && prev.type in LIST_TYPES) {
+                record(true); last.type = prev.type; last.indent = prev.indent; changed()
+            }
+            pendingFocus = last.id to 0
+            return
+        }
+        record(true)
+        val b = if (last != null && last.type in LIST_TYPES) EdBlock.new(last.type, indent = last.indent) else EdBlock.new()
+        blocks.add(b)
+        pendingFocus = b.id to 0
+        changed()
     }
 
     /** Adds a block under the focused one (an empty paragraph is converted in place). */
@@ -570,7 +602,13 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
         val b = blocks.firstOrNull { it.id == id } ?: return
         val pics = MediaExtra.pics(b.extra)
         if (index !in pics.indices) return
-        if (pics.size == 1) delete(id) else setExtra(id, MediaExtra.ofPics(pics.filterIndexed { i, _ -> i != index }))
+        if (b.type in TEXT_TYPES) setExtra(id, "") else if (pics.size == 1) delete(id) else setExtra(id, MediaExtra.ofPics(pics.filterIndexed { i, _ -> i != index }))
+    }
+
+    /** A line's own picture (shown small at its end; one per line, a new one replaces it). */
+    fun setLinePic(id: String, pic: Pic) {
+        val b = blocks.firstOrNull { it.id == id }?.takeIf { it.type in TEXT_TYPES } ?: return
+        setExtra(b.id, MediaExtra.ofPics(listOf(pic)))
     }
 
     /** Paste plain text at the cursor of the focused block (multi-line becomes several blocks). */

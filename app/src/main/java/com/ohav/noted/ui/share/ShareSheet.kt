@@ -48,6 +48,14 @@ import com.ohav.noted.data.NoteEntity
 import com.ohav.noted.data.Share
 import com.ohav.noted.data.shareInfo
 import com.ohav.noted.design.Motion
+import com.ohav.noted.design.LocalOverlays
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.runtime.LaunchedEffect
 import com.ohav.noted.design.Noted
 import com.ohav.noted.design.Overlays
 import com.ohav.noted.design.Ph
@@ -152,6 +160,11 @@ private fun ShareBody(app: NotedApp, overlays: Overlays, toasts: ToastState, out
 
     if (isOwner) {
         InviteBlock(app, toasts, n, first = members.size <= 1)
+        // a note started in the shared tab lives only there until I put it in the home stack too
+        if (n.categoryId.isEmpty() && share.folder.isEmpty()) {
+            VSpace(18.dp)
+            SheetRow(Ph.House, "להציג גם בבית…", last = true) { page = "cats" }
+        }
     } else {
         if (share.readOnly) {
             Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -255,13 +268,31 @@ private fun InviteBlock(app: NotedApp, toasts: ToastState, n: NoteEntity, first:
         toasts, first,
         intro = "מי שמקבל את הקישור מצטרף לפתק ורואה כל שינוי בזמן אמת.",
         message = { url -> "הזמנה לפתק ״$title״ ב-noted\n$url" },
+        mail = MailInvite(
+            what = "לפתק ״$title״",
+            send = { email, role -> app.sharing.inviteByEmail(email, role, noteId = n.id) },
+            pending = { app.sharing.pending(noteId = n.id) },
+            cancel = { app.sharing.cancel(it) },
+        ),
     ) { role -> app.sharing.invite(n.id, role) }
 }
 
-/** Editor / viewer, then send or copy a fresh invite link that [make] creates. */
+/** Inviting by email address: [send] asks the server, [pending] lists the ones still waiting for a sign-up. */
+class MailInvite(
+    val what: String,
+    val send: suspend (String, String) -> Sharing.Result<Sharing.Mailed>,
+    val pending: suspend () -> List<Sharing.Pending>,
+    val cancel: suspend (String) -> Sharing.Result<Unit>,
+)
+
+/**
+ * Editor / viewer, then an email address (the main way: they're added and notified on their
+ * phone) or a fresh invite link that [make] creates, to send or copy.
+ */
 @Composable
 fun InviteLinks(
     toasts: ToastState, first: Boolean, intro: String, message: (String) -> String,
+    mail: MailInvite? = null,
     make: suspend (String) -> Sharing.Result<String>,
 ) {
     val c = Noted.colors
@@ -274,13 +305,21 @@ fun InviteLinks(
     val dim by animateFloatAsState(if (busy) .55f else 1f, Motion.glide(), label = "busy")
 
     if (first) {
-        Text(intro, style = t.sub, color = c.ink2, modifier = Modifier.padding(bottom = 16.dp))
-    } else Section("הזמנה בקישור")
+        Text(if (mail != null) intro.replace("מי שמקבל את הקישור", "מי שמוזמן/ת") else intro, style = t.sub, color = c.ink2, modifier = Modifier.padding(bottom = 16.dp))
+    } else Section("הזמנה")
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         RoleTile(Ph.PencilSimple, "עריכה", "כותבים ומסמנים", role == Share.ROLE_EDITOR, Modifier.weight(1f)) { role = Share.ROLE_EDITOR }
         RoleTile(Ph.Eye, "צפייה", "רק רואים", role == Share.ROLE_VIEWER, Modifier.weight(1f)) { role = Share.ROLE_VIEWER }
     }
     VSpace(14.dp)
+    if (mail != null) {
+        MailField(mail, role, toasts)
+        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f).height(1.dp).background(c.line))
+            Text("או בקישור", style = t.caption, color = c.ink3, modifier = Modifier.padding(horizontal = 12.dp))
+            Box(Modifier.weight(1f).height(1.dp).background(c.line))
+        }
+    }
 
     fun make(then: (String) -> Unit) {
         if (busy) return
@@ -306,13 +345,14 @@ fun InviteLinks(
                         ctx.startActivity(Intent.createChooser(send, "שליחת הזמנה").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }
                 }
-                .clip(Shapes.md).background(c.inverse),
+                .clip(Shapes.md).background(if (mail != null) c.bg2 else c.inverse),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Ph.PaperPlaneTilt, null, Modifier.size(20.dp), tint = c.inverseInk)
+            val fg = if (mail != null) c.ink else c.inverseInk
+            Icon(Ph.PaperPlaneTilt, null, Modifier.size(20.dp), tint = fg)
             Spacer(Modifier.width(10.dp))
-            Text(if (busy) "יוצר קישור…" else "שליחת קישור", style = t.button, color = c.inverseInk)
+            Text(if (busy) "יוצר קישור…" else "שליחת קישור", style = t.button, color = fg)
         }
         Box(
             Modifier.size(56.dp).graphicsLayer { alpha = dim }
@@ -331,6 +371,134 @@ fun InviteLinks(
         "הקישור בתוקף ${Sharing.INVITE_DAYS} יום. אפשר לשתף אותו בוואטסאפ, במייל או בכל מקום.",
         style = t.caption, color = c.ink3, modifier = Modifier.padding(top = 12.dp),
     )
+}
+
+/**
+ * An address field with a send button, then the people invited by email who haven't signed up
+ * yet (with a way to take the invite back). Someone with noted is added at once and told on their
+ * phone; someone without gets an offer to email them the link from my own mail app.
+ */
+@Composable
+private fun MailField(mail: MailInvite, role: String, toasts: ToastState) {
+    val c = Noted.colors
+    val t = Noted.type
+    val ctx = LocalContext.current
+    val haptics = Noted.haptics
+    val overlays = LocalOverlays.current
+    val scope = rememberCoroutineScope()
+    var text by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var waiting by remember { mutableStateOf<List<Sharing.Pending>>(emptyList()) }
+    var shake by remember { mutableStateOf(0) }
+    val nudge = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) { waiting = mail.pending() }
+    LaunchedEffect(shake) { if (shake > 0) { nudge.snapTo(0f); nudge.animateTo(0f, Motion.touch(), initialVelocity = 14f) } }
+    val ok = text.contains('@') && text.substringAfter('@').contains('.')
+    val fill by animateFloatAsState(if (ok && !busy) 1f else 0f, Motion.glide(), label = "mailOk")
+
+    fun send() {
+        if (busy) return
+        if (!ok) { haptics.reject(); shake++; return }
+        busy = true
+        scope.launch {
+            when (val r = mail.send(text, role)) {
+                is Sharing.Result.Ok -> when (val m = r.value) {
+                    is Sharing.Mailed.Added -> {
+                        haptics.confirm()
+                        toasts.show("${m.name} נוסף/ה וקיבל/ה התראה", Ph.UsersThree)
+                        text = ""
+                    }
+                    is Sharing.Mailed.Waiting -> {
+                        haptics.confirm()
+                        val to = text.trim()
+                        text = ""
+                        waiting = mail.pending().ifEmpty { listOf(Sharing.Pending("", to, role)) }
+                        val go = overlays.dialog.confirm(
+                            title = "עוד אין לו/ה noted",
+                            text = "ברגע ש-$to יתחבר/תתחבר עם הכתובת הזו — הפתק יופיע אצלו/ה. לשלוח עכשיו מייל עם קישור?",
+                            icon = Ph.Envelope, confirm = "שליחת מייל", cancel = "לא עכשיו",
+                        )
+                        if (go) {
+                            val body = "הזמנה ${mail.what} ב-noted\n${m.link}"
+                            val i = Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:"))
+                                .putExtra(Intent.EXTRA_EMAIL, arrayOf(to))
+                                .putExtra(Intent.EXTRA_SUBJECT, "הזמנה ${mail.what} ב-noted")
+                                .putExtra(Intent.EXTRA_TEXT, body)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            runCatching { ctx.startActivity(i) }.onFailure { toasts.show("לא נמצאה אפליקציית מייל", Ph.WarningCircle) }
+                        }
+                    }
+                }
+                is Sharing.Result.Failed -> { haptics.reject(); shake++; toasts.show(r.message, Ph.WarningCircle) }
+            }
+            busy = false
+        }
+    }
+
+    Row(
+        Modifier.fillMaxWidth().graphicsLayer { translationX = nudge.value * 8.dp.toPx() },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            Modifier.weight(1f).height(56.dp).clip(Shapes.md).background(c.bg2).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Ph.Envelope, null, Modifier.size(20.dp), tint = c.ink3)
+            Spacer(Modifier.width(12.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (text.isEmpty()) Text("כתובת מייל", style = t.field, color = c.ink3)
+                BasicTextField(
+                    value = text, onValueChange = { if (it.length <= 120) text = it.replace(" ", "") }, singleLine = true,
+                    enabled = !busy,
+                    textStyle = t.field.copy(color = c.ink, textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
+                    cursorBrush = SolidColor(c.accent),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Send, autoCorrectEnabled = false),
+                    keyboardActions = KeyboardActions(onSend = { send() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        Box(
+            Modifier.size(56.dp).press(scale = .9f) { send() }.clip(Shapes.md)
+                .background(androidx.compose.ui.graphics.lerp(c.bg2, c.inverse, fill)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (busy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(22.dp), color = c.inverseInk, strokeWidth = 2.dp)
+            else Icon(Ph.PaperPlaneTilt, "שליחה", Modifier.size(22.dp), tint = androidx.compose.ui.graphics.lerp(c.ink3, c.inverseInk, fill))
+        }
+    }
+    Text(
+        "מי שיש לו/ה noted מקבל/ת את זה מיד, עם התראה בטלפון.",
+        style = t.caption, color = c.ink3, modifier = Modifier.padding(top = 10.dp),
+    )
+    if (waiting.isNotEmpty()) {
+        VSpace(16.dp)
+        Section("ממתינים להצטרפות")
+        waiting.forEachIndexed { i, p ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(42.dp).clip(Squircle(14.dp)).background(c.bg2), contentAlignment = Alignment.Center) {
+                    Icon(Ph.Envelope, null, Modifier.size(20.dp), tint = c.ink2)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(p.email, style = t.bodyStrong.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr), color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${roleWord(p.role)} · עוד לא ב-noted", style = t.caption, color = c.ink2)
+                }
+                if (p.token.isNotEmpty()) Text(
+                    "ביטול", style = t.label, color = c.danger,
+                    modifier = Modifier.press(scale = .92f) {
+                        scope.launch {
+                            when (val r = mail.cancel(p.token)) {
+                                is Sharing.Result.Ok -> { haptics.light(); waiting = waiting.filter { it.token != p.token } }
+                                is Sharing.Result.Failed -> toasts.show(r.message, Ph.WarningCircle)
+                            }
+                        }
+                    }.padding(8.dp),
+                )
+            }
+            if (i < waiting.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
+        }
+    }
 }
 
 /** A non-owner chooses where the shared note sits in their own home stack (or nowhere). */

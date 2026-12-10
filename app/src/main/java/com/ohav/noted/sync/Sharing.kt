@@ -76,6 +76,85 @@ class Sharing(private val account: Account, private val sync: Sync, private val 
         }.fold({ Result.Ok(it) }, { Result.Failed(reason(it)) })
     }
 
+    /** What became of an invite by email. */
+    sealed interface Mailed {
+        /** They have noted: on it now, and told on their phone. */
+        data class Added(val name: String) : Mailed
+        /** No noted account with that address yet: they come in when they sign up; [link] works meanwhile. */
+        data class Waiting(val link: String) : Mailed
+    }
+
+    /** Someone invited by email who hasn't signed up yet. */
+    data class Pending(val token: String, val email: String, val role: String)
+
+    /**
+     * Invites [email] to note [noteId] (or, with [folder], to my shared folder [folder]). The
+     * server adds them directly when the address has a noted account; otherwise the invite waits
+     * for their sign-up.
+     */
+    suspend fun inviteByEmail(email: String, role: String, noteId: String = "", folder: CategoryEntity? = null): Result<Mailed> {
+        val u = account.user.value ?: return Result.Failed("צריך להתחבר קודם")
+        val to = email.trim().lowercase()
+        if (!EMAIL.matches(to)) return Result.Failed("כתובת המייל לא נראית תקינה")
+        if (to == u.email.lowercase()) return Result.Failed("זו הכתובת שלך 🙂")
+        if (folder == null) {
+            if (!awaitCloud(noteId)) return Result.Failed("הפתק עוד לא הגיע לענן — בדקו חיבור ונסו שוב")
+        }
+        val n = if (folder == null) notes.get(noteId) ?: return Result.Failed("הפתק לא נמצא") else null
+        return runCatching {
+            if (folder == null) fs.collection("notes").document(noteId)
+                .update("people.${u.uid}", mapOf("n" to u.name.ifBlank { u.email.substringBefore('@') }, "p" to u.photoUrl)).await()
+            val token = token()
+            val doc = HashMap<String, Any?>(
+                mapOf(
+                    "to" to to, "role" to role, "by" to u.uid, "from" to u.first, "fromPhoto" to u.photoUrl,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "exp" to Timestamp(java.util.Date(System.currentTimeMillis() + MAIL_DAYS * 86_400_000L)),
+                ),
+            )
+            if (folder != null) doc += mapOf("folder" to folder.id, "title" to folder.name, "icon" to folder.icon)
+            else doc += mapOf("note" to noteId, "title" to n!!.title, "color" to n.color)
+            val ref = fs.collection("invites").document(token)
+            ref.set(doc).await()
+            // the server answers on the invite itself (a cold start can take a few seconds)
+            val state = withTimeoutOrNull(20_000) {
+                var st: com.google.firebase.firestore.DocumentSnapshot
+                while (true) {
+                    st = ref.get(com.google.firebase.firestore.Source.SERVER).await()
+                    if (st.getString("state") != null) break
+                    delay(900)
+                }
+                st
+            }
+            when (state?.getString("state")) {
+                "added" -> Mailed.Added(state!!.getString("name").orEmpty().ifBlank { to.substringBefore('@') })
+                "self" -> { ref.delete(); throw IllegalStateException("self") }
+                "gone" -> throw IllegalStateException("gone")
+                // waiting, or the server is slow: either way the invite stands
+                else -> Mailed.Waiting(link(token))
+            }
+        }.fold({ Result.Ok(it) }, {
+            Result.Failed(when (it.message) { "self" -> "זו הכתובת שלך 🙂"; "gone" -> "הפתק כבר לא בענן"; else -> reason(it) })
+        })
+    }
+
+    /** Email invites to [noteId] (or folder [folder]) still waiting for a sign-up. */
+    suspend fun pending(noteId: String = "", folder: String = ""): List<Pending> {
+        val u = account.user.value ?: return emptyList()
+        return runCatching {
+            val q = fs.collection("invites").whereEqualTo("by", u.uid)
+                .let { if (folder.isNotEmpty()) it.whereEqualTo("folder", folder) else it.whereEqualTo("note", noteId) }
+                .whereEqualTo("state", "waiting").get().await()
+            q.documents.map { Pending(it.id, it.getString("to").orEmpty(), it.getString("role") ?: Share.ROLE_EDITOR) }
+                .distinctBy { it.email }
+        }.getOrDefault(emptyList())
+    }
+
+    /** Takes back an email invite that hasn't been used. */
+    suspend fun cancel(token: String): Result<Unit> = runCatching {
+        fs.collection("invites").document(token).delete().await(); Unit
+    }.fold({ Result.Ok(it) }, { Result.Failed(reason(it)) })
+
     suspend fun read(token: String): Result<Invite> = runCatching {
         val d = fs.collection("invites").document(token).get().await()
         if (!d.exists()) return Result.Failed("הקישור לא תקין או שבוטל")
@@ -175,6 +254,9 @@ class Sharing(private val account: Account, private val sync: Sync, private val 
     companion object {
         const val HOST = "noted-ce451.web.app"
         const val INVITE_DAYS = 14
+        /** An email invite waits this long for a sign-up. */
+        const val MAIL_DAYS = 60
+        private val EMAIL = Regex("""[^\s@]+@[^\s@]+\.[^\s@]{2,}""")
         fun link(token: String) = "https://$HOST/i/$token"
 
         /** The token in an invite link, or null. */

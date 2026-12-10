@@ -772,6 +772,16 @@ private fun EditorPage(
             val blk = state.blocks.firstOrNull { it.id == id }
             val said = blk?.takeIf { it.type == BlockType.Voice }?.let { com.ohav.noted.data.MediaExtra.voice(it.extra)?.text }.orEmpty()
             if (said.isNotBlank()) SheetRow(Ph.TextT, "התמלול כטקסט בפתק") { state.addTextAfter(id, said); overlays.sheet.close() }
+            if (blk != null && blk.type in TEXT_TYPES && blk.text.isNotBlank()) {
+                if (blk.extra.isNotEmpty()) SheetRow(Ph.Image, "הסרת התמונה מהשורה") {
+                    state.setExtra(id, "")
+                    overlays.sheet.close()
+                    toasts.show("התמונה הוסרה מהשורה", Ph.Trash, action = "ביטול", millis = 4000) { state.undo() }
+                } else {
+                    SheetRow(Ph.Camera, "צילום לשורה") { overlays.sheet.close(); media.linePic(id, camera = true) }
+                    SheetRow(Ph.Images, "תמונה מהגלריה לשורה") { overlays.sheet.close(); media.linePic(id, camera = false) }
+                }
+            }
             SheetRow(Ph.ArrowUp, "הזזה למעלה") { state.moveBy(id, -1); overlays.sheet.close() }
             SheetRow(Ph.ArrowDown, "הזזה למטה") { state.moveBy(id, 1); overlays.sheet.close() }
             SheetRow(Ph.CopySimple, "שכפול") { state.duplicate(id); overlays.sheet.close() }
@@ -851,13 +861,7 @@ private fun EditorPage(
                             .fillMaxWidth()
                             .heightIn(min = 220.dp)
                             .clickable(remember { MutableInteractionSource() }, indication = null, enabled = !state.readOnly) {
-                                val last = state.blocks.lastOrNull()
-                                if (last != null && last.type in TEXT_TYPES && last.text.isEmpty()) state.pendingFocus = last.id to 0
-                                else {
-                                    val b = EdBlock.new()
-                                    state.blocks.add(b)
-                                    state.pendingFocus = b.id to 0
-                                }
+                                state.tapBelow()
                             },
                     )
                 }
@@ -1271,6 +1275,21 @@ private fun BlockRow(
                         Text(pc.text, style = t.meta, color = c.noteInk2, maxLines = 1)
                     }
                 }
+            }
+        }
+        // the line's own picture: small at its end, tap to see it full size
+        if (b.type in TEXT_TYPES && b.extra.isNotEmpty()) {
+            com.ohav.noted.data.MediaExtra.pics(b.extra).firstOrNull()?.let { p ->
+                val media = LocalMedia.current
+                com.ohav.noted.ui.media.MediaImage(
+                    p.f,
+                    Modifier
+                        .padding(top = 2.dp, start = 6.dp)
+                        .size(38.dp)
+                        .press(scale = .9f) { haptics.light(); media?.viewer = b.id to 0 }
+                        .clip(com.ohav.noted.design.Squircle(11.dp)),
+                    maxPx = 160,
+                )
             }
         }
         // an open line offers copy; a ticked one its own × in the same place (long press on the box still works too)

@@ -159,6 +159,12 @@ private fun FolderBody(app: NotedApp, overlays: Overlays, toasts: ToastState, ou
             toasts, first = members.size <= 1,
             intro = "מי שמקבל את הקישור מצטרף לתיקייה ורואה את כל הפתקים בה.",
             message = { url -> "הזמנה לתיקייה ״${k.name}״ ב-noted\n$url" },
+            mail = MailInvite(
+                what = "לתיקייה ״${k.name}״",
+                send = { email, role -> app.sharing.inviteByEmail(email, role, folder = k) },
+                pending = { app.sharing.pending(folder = k.id) },
+                cancel = { app.sharing.cancel(it) },
+            ),
         ) { role -> app.sharing.folderInvite(k, role) }
         VSpace(18.dp)
         SheetRow(Ph.LinkBreak, "הפסקת השיתוף", danger = true, last = true) {

@@ -71,14 +71,15 @@ fun SharedScreen(
     val user by app.account.user.collectAsState()
     // notes in a shared folder are found through the folder
     val withMe = remember(notes) { notes.filter { it.shareInfo.let { s -> s.withMe && s.folder.isEmpty() } } }
-    val mine = remember(notes) { notes.filter { it.shareInfo.let { s -> s.shared && !s.withMe && s.folder.isEmpty() } } }
+    // mine with others on it, and mine started here (no home category) even before anyone joined
+    val mine = remember(notes) { notes.filter { it.shareInfo.let { s -> (s.shared || it.categoryId.isEmpty()) && !s.withMe && s.folder.isEmpty() } } }
     val folders = remember(cats) { cats.filter { it.share.isNotEmpty() && it.parent.isEmpty() }.sortedBy { it.position } }
 
     fun newShared() {
         scope.launch {
-            val cat = app.notes.categoriesFirst() ?: "home"
+            // lives only here (no home category); "העבר ל…" puts it in the home stack too
             val colors = listOf(NoteColor.Mint, NoteColor.Sky, NoteColor.Butter, NoteColor.Peach)
-            val n = app.notes.create(cat, colors[(notes.size) % colors.size])
+            val n = app.notes.create("", colors[(notes.size) % colors.size])
             onOpen(n, null, true)
             toasts.show("כשהפתק מוכן — מזמינים אליו", Ph.UsersThree, action = "הזמנה", millis = 6000) {
                 openShareSheet(app, overlays, toasts, app.scope, n.id)
@@ -168,8 +169,16 @@ private fun SharedRow(n: NoteEntity, me: String, onOpen: (NoteEntity, Rect?, Boo
                 else if (preview.isNotEmpty()) Text(preview, style = t.snippet, color = c.noteInk2, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 4.dp).then(if (pv.blurBody(n.id)) Modifier.veil(tint, 9.dp) { 1f } else Modifier))
             }
-            Spacer(Modifier.width(12.dp))
-            FacePile(share.members.filter { it.uid != me }.ifEmpty { share.members }, 30.dp, ring = tint)
+            if (share.shared) {
+                Spacer(Modifier.width(12.dp))
+                FacePile(share.members.filter { it.uid != me }.ifEmpty { share.members }, 30.dp, ring = tint)
+            }
+        }
+        if (!share.shared) {
+            Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Ph.UserPlus, null, Modifier.size(15.dp), tint = c.noteInk2)
+                Text("עוד אף אחד לא הצטרף", style = t.meta, color = c.noteInk2)
+            }
         }
         val owner = share.ownerMember
         if (share.withMe || share.readOnly) {

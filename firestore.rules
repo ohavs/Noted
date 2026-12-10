@@ -126,10 +126,12 @@ service cloud.firestore {
       );
     }
 
-    // Invite links (to a note or a folder): readable by token (unguessable), never listed;
+    // Invite links (to a note or a folder): readable by token (unguessable), listed only by whoever made them;
     // only the owner of what they open makes them.
     match /invites/{token} {
       allow get: if me() != null;
+      // the owner lists their own (the email invites still waiting, on the share sheet)
+      allow list: if me() != null && resource.data.by == me();
       allow create: if me() != null
         && request.resource.data.by == me()
         && request.resource.data.role in ['editor', 'viewer']
