@@ -228,7 +228,9 @@ function showBanner(v) {
   document.body.append(banner);
   animate(banner, [{ opacity: 0, transform: 'translateY(-24px) scale(.97)' }, { opacity: 1, transform: 'none' }], 'touch');
 }
+let lastCheck = 0;
 export async function checkUpdate(manual = false) {
+  lastCheck = Date.now();
   try {
     const v = await invoke('update_check');
     if (!v) { if (manual) toast('זו הגרסה האחרונה', { icon: 'check-circle' }); hideBanner(); return; }
@@ -257,9 +259,12 @@ listen('update-progress', ({ payload: [got, total] }) => {
   $('.upd-go', banner).textContent = total ? `${Math.round(p * 100)}%` : 'מוריד…';
   if (p >= 1) $('.upd-txt small', banner).textContent = 'מתקין ומפעיל מחדש…';
 });
-setTimeout(checkUpdate, 20e3);
-setInterval(checkUpdate, 2 * 3600e3);
-let lastCheck = Date.now();
-document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastCheck > 30 * 60e3) { lastCheck = Date.now(); checkUpdate(); } });
+// at start, every 30 min, and whenever the window comes back (tray, alt-tab) — at most every 3 min
+setTimeout(() => checkUpdate(), 20e3);
+setInterval(() => checkUpdate(), 30 * 60e3);
+const onBack = () => { if (Date.now() - lastCheck > 3 * 60e3) checkUpdate(); };
+listen('main-focus', onBack);
+window.addEventListener('focus', onBack);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) onBack(); });
 
 listen('new-note', () => document.querySelector('#new')?.click());

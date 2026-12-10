@@ -410,6 +410,12 @@ fun openReminderPicker(
                                     else -> null
                                 },
                             ) { ui.sticky = it; ui.stickyTouched = true }
+                            // where a quick answer rings (the "other time" set bar has its own)
+                            AnimatedVisibility(
+                                ui.section == Section.None,
+                                enter = expandVertically(Motion.glide()) + fadeIn(Motion.glide()),
+                                exit = shrinkVertically(Motion.glide()) + fadeOut(Motion.glide()),
+                            ) { RingOnRow(m) }
                             when (ui.section) {
                                 Section.Time -> DropRow(ui.drop, available = !m.repeat.repeats, unavailable = "תזכורת חוזרת — נשארת לפעם הבאה") { ui.drop = it }
                                 Section.Place -> DropRow(ui.drop, available = !pm.always, unavailable = "בכל פעם — נשארת לפעם הבאה") { ui.drop = it }
@@ -756,6 +762,32 @@ private fun TimeSetBar(m: PickerModel, onSet: () -> Unit) {
             haptics.confirm()
             onSet()
         }
+    }
+}
+
+/** The same choice as a row under the quick answers, styled like the switch above it. */
+@Composable
+private fun RingOnRow(m: PickerModel) {
+    val c = Noted.colors
+    val t = Noted.type
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 18.dp)
+            .clip(Shapes.md)
+            .background(c.bg)
+            .padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(Ph.BellRinging, null, Modifier.size(22.dp), tint = c.ink2)
+        Column(Modifier.weight(1f)) {
+            Text("איפה מצלצל", style = t.body.copy(fontWeight = FontWeight.SemiBold), color = c.ink)
+            AnimatedContent(m.ringOn, transitionSpec = { fadeIn(Motion.glide()) togetherWith fadeOut(Motion.glide()) }, label = "ringOnSub") { r ->
+                Text(when (r) { "phone" -> "רק בטלפון"; "pc" -> "רק במחשב"; else -> "בטלפון ובמחשב" }, style = t.label, color = if (r.isEmpty()) c.ink3 else c.accent)
+            }
+        }
+        RingOn(m)
     }
 }
 

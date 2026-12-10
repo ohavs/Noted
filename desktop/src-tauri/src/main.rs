@@ -213,9 +213,16 @@ fn main() {
             let label = w.label();
             if label == "main" {
                 // closing keeps noted in the tray: reminders and widgets keep going
-                if let WindowEvent::CloseRequested { api, .. } = e {
-                    api.prevent_close();
-                    let _ = w.hide();
+                match e {
+                    WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        let _ = w.hide();
+                    }
+                    // back from the tray / another window: the page checks for an update
+                    WindowEvent::Focused(true) => {
+                        let _ = w.emit("main-focus", ());
+                    }
+                    _ => {}
                 }
             } else if label.starts_with("w-") {
                 widgets::track(w, e);
