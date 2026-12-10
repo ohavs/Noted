@@ -318,7 +318,7 @@ class Backup(private val app: NotedApp) {
     private fun reminder(r: ReminderEntity) = JSONObject()
         .put("id", r.id).put("noteId", r.noteId).put("blockId", r.blockId).put("anchor", r.anchor).put("occ", r.occ)
         .put("zone", r.zone).put("rule", r.rule).put("until", r.until ?: JSONObject.NULL).put("fired", r.fired)
-        .put("snoozeAt", r.snoozeAt ?: JSONObject.NULL).put("sticky", r.sticky).put("dropAfter", r.dropAfter)
+        .put("snoozeAt", r.snoozeAt ?: JSONObject.NULL).put("sticky", r.sticky).put("dropAfter", r.dropAfter).put("ringOn", r.ringOn)
 
     private fun reminderOf(o: JSONObject): ReminderEntity? = runCatching {
         ReminderEntity(
@@ -326,7 +326,7 @@ class Backup(private val app: NotedApp) {
             anchor = o.getString("anchor").also { LocalDateTime.parse(it) }, occ = o.getString("occ").also { LocalDateTime.parse(it) },
             zone = o.optString("zone"), rule = o.optString("rule"), until = o.optStringOrNull("until"),
             fired = o.optBoolean("fired"), snoozeAt = o.optLongOrNull("snoozeAt"),
-            sticky = o.optBoolean("sticky"), dropAfter = o.optBoolean("dropAfter"),
+            sticky = o.optBoolean("sticky"), dropAfter = o.optBoolean("dropAfter"), ringOn = o.optString("ringOn"),
         )
     }.getOrNull()
 

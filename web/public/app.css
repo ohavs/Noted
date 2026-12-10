@@ -299,6 +299,12 @@ mark[data-h="Red"] { background: #FF8A7A66; } mark[data-h="Orange"] { background
 .switch i { display: block; width: 24px; height: 24px; border-radius: 50%; background: var(--surface); transition: transform var(--dur-touch) var(--ease-touch); }
 .switch.on { background: var(--accent); } .switch.on i { transform: translateX(-20px); background: var(--accent-ink); }
 .picker-sum { text-align: center; margin: 0; color: var(--ink-2); font-size: 14px; font-weight: 600; }
+.picker-sum-row { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.ring-on { display: inline-flex; gap: 4px; flex: none; }
+.ring-dev { position: relative; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; color: color-mix(in srgb, var(--ink-3) 55%, transparent); background: transparent; transition: background var(--dur-glide) var(--ease-glide), color var(--dur-glide); }
+.ring-dev.on { color: var(--accent); background: var(--accent-soft); }
+.ring-dev::after { content: ''; position: absolute; width: 22px; height: 1.8px; border-radius: 2px; background: currentColor; transform: rotate(-45deg); transition: opacity var(--dur-glide); }
+.ring-dev.on::after { opacity: 0; }
 
 /* ------------------------------------------------------------------ agenda */
 .agenda { max-width: 760px; display: grid; gap: 26px; }

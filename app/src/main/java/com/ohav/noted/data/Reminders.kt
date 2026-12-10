@@ -36,6 +36,8 @@ data class ReminderEntity(
     val sticky: Boolean = false,
     /** Goes away by itself once it has rung (one-shots only — the sheet's "delete after"). */
     val dropAfter: Boolean = false,
+    /** Where it rings: "" both (phone + computer/site), "phone" only, "pc" only (still kept in step here). */
+    val ringOn: String = "",
     /** Last change, epoch ms — the newest copy wins when devices (and the website) sync. */
     val at: Long = 0L,
 ) {
@@ -50,6 +52,9 @@ data class ReminderEntity(
     /** The next moment this reminder wants to ring, or null when nothing is pending. */
     val dueAt: Long?
         get() = listOfNotNull(snoozeAt, if (fired) null else occAt).minOrNull()
+
+    /** This phone makes a sound for it (otherwise it only moves it on, silently). */
+    val ringsHere: Boolean get() = ringOn != "pc"
 
     companion object {
         fun idFor(noteId: String, blockId: String) = if (blockId.isEmpty()) noteId else "$noteId:$blockId"

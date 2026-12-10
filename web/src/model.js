@@ -239,14 +239,14 @@ export async function createCategory(name, icon = 'folder', parent = '') {
 
 export const remId = (noteId, blockId = '') => (blockId ? `${noteId}:${blockId}` : noteId);
 
-export async function setReminder(noteId, blockId, at, rep, sticky, dropAfter = false) {
+export async function setReminder(noteId, blockId, at, rep, sticky, dropAfter = false, ringOn = '') {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   let first = at;
   if (rep.kind === 'days' && !rep.days.includes(at.getDay() === 0 ? 7 : at.getDay())) first = next(rep, at, new Date(at.getTime() - 1000)) || at;
   await setDoc(doc(fb.db, 'users', me(), 'reminders', remId(noteId, blockId)), {
     noteId, blockId, anchor: toLocal(at), occ: toLocal(first), zone, rule: ruleOfRep(rep),
     until: rep.until ? toLocal(rep.until).slice(0, 10) : null, fired: false, snoozeAt: null, sticky: !!sticky,
-    dropAfter: !!dropAfter && rep.kind === 'none', at: Date.now(), deleted: false, by: 'web',
+    dropAfter: !!dropAfter && rep.kind === 'none', ringOn: ringOn || '', at: Date.now(), deleted: false, by: 'web',
   });
 }
 import { ruleOf as ruleOfRep } from './repeat.js';

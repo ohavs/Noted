@@ -53,6 +53,7 @@ export function openReminder(noteId, blockId = '', line = '') {
     rep: ex ? parseRule(ex.rule, ex.until) : { kind: 'none' },
     sticky: ex?.sticky || false,
     drop: ex?.dropAfter || false,
+    on: ex?.ringOn || '', // where it rings: '' both, 'phone', 'pc'
   };
   const n = S.notes.get(noteId);
   const head = blockId ? clean(line).trim() || 'שורה' : clean(n?.title).trim() || 'הפתק';
@@ -167,23 +168,40 @@ export function openReminder(noteId, blockId = '', line = '') {
       h(`span.check-box${on ? '.on' : ''}`));
   }
 
+  function sumText() {
+    if (st.at <= new Date()) return 'הזמן הזה כבר עבר';
+    return [untilText(st.at), repeatText(st.rep), { phone: 'רק בטלפון', pc: 'רק במחשב' }[st.on]].filter(Boolean).join(' · ');
+  }
+
+  // phone / computer: where it rings; both by default, at least one stays on
+  function ringOnRow() {
+    const phone = st.on !== 'pc', pc = st.on !== 'phone';
+    const dev = (ic, label, on, flip) => h(`button.ring-dev.press${on ? '.on' : ''}`, { 'data-scale': '.84', 'aria-label': label, 'aria-pressed': String(on), title: label, on: { click: (e) => {
+      const [p, d] = flip();
+      if (!p && !d) { haptic('reject'); animate(e.currentTarget, [{ transform: 'translateX(0)' }, { transform: 'translateX(5px)' }, { transform: 'translateX(0)' }], 'touch'); return; }
+      st.on = p && d ? '' : p ? 'phone' : 'pc';
+      haptic('tick'); draw();
+    } } }, icon(ic, on));
+    return h('span.ring-on', dev('device-mobile', 'מצלצל בטלפון', phone, () => [!phone, pc]), dev('desktop', 'מצלצל במחשב', pc, () => [phone, !pc]));
+  }
+
   function draw(fromDrag = false) {
     const past = st.at <= new Date();
     if (fromDrag) { // keep the wheels (and the field being typed in) as they are, just refresh the text
       $('.set-btn', body).textContent = `קביעת תזכורת · ${fmtShort(st.at)}`;
       $('.set-btn', body).classList.toggle('off', past);
-      $('.picker-sum', body).textContent = past ? 'הזמן הזה כבר עבר' : `${untilText(st.at)}${repeatText(st.rep) ? ' · ' + repeatText(st.rep) : ''}`;
+      $('.picker-sum', body).textContent = sumText();
       return;
     }
     body.replaceChildren(...[
       h('p.picker-for', icon('note-pencil'), head),
       quick(), days(), clock(), repeatRow(), stickyRow(), dropRow(),
-      h('p.picker-sum', past ? 'הזמן הזה כבר עבר' : `${untilText(st.at)}${repeatText(st.rep) ? ' · ' + repeatText(st.rep) : ''}`),
+      h('div.picker-sum-row', h('p.picker-sum', sumText()), ringOnRow()),
       h(`button.btn.dark.full.press.set-btn${past ? '.off' : ''}`, { on: { click: async (e) => {
         if (st.at <= new Date()) { haptic('reject'); animate(e.currentTarget, [{ transform: 'translateX(0)' }, { transform: 'translateX(8px)' }, { transform: 'translateX(0)' }], 'touch'); return; }
         haptic('confirm');
         s.close();
-        await setReminder(noteId, blockId, st.at, st.rep, st.sticky, st.drop);
+        await setReminder(noteId, blockId, st.at, st.rep, st.sticky, st.drop, st.on);
         toast(`תזכורת נקבעה · ${fmtRel(st.at.getTime())}`, { icon: 'bell-ringing' });
         askNotify();
       } } }, `קביעת תזכורת · ${fmtShort(st.at)}`),
@@ -344,6 +362,7 @@ function ring(r) {
   if (!n || n.trashedAt) return;
   const line = r.blockId ? n.blocks.find((b) => b.id === r.blockId) : null;
   if (line?.done && parseRule(r.rule).kind === 'none') return;
+  if (r.ringOn === 'phone') return;
   const title = clean(line?.text || n.title).trim() || 'תזכורת';
   if (P.ring?.({ id: r.id, noteId: n.id, title, body: line ? clean(n.title) : '', sticky: !!r.sticky, color: n.color })) return;
   const tone = settings.get('tone', 'bell');

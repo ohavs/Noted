@@ -43,7 +43,7 @@ class Reminders(private val ctx: Context, private val db: NotedDatabase) {
     suspend fun get(noteId: String, blockId: String = ""): ReminderEntity? = dao.get(ReminderEntity.idFor(noteId, blockId))
 
     /** Sets (or replaces) the reminder of a note / of one line, starting at [at] local time. */
-    suspend fun set(noteId: String, blockId: String, at: LocalDateTime, repeat: Repeat, sticky: Boolean? = null, dropAfter: Boolean? = null): ReminderEntity {
+    suspend fun set(noteId: String, blockId: String, at: LocalDateTime, repeat: Repeat, sticky: Boolean? = null, dropAfter: Boolean? = null, ringOn: String? = null): ReminderEntity {
         // "on Sun/Tue" starting on a Monday: the first ring is the first chosen day
         val first = if (repeat.kind == Repeat.Kind.Days && at.dayOfWeek.value !in repeat.days) repeat.next(at, at.minusSeconds(1)) ?: at else at
         val r = ReminderEntity(
@@ -53,6 +53,7 @@ class Reminders(private val ctx: Context, private val db: NotedDatabase) {
             sticky = sticky ?: dao.get(ReminderEntity.idFor(noteId, blockId))?.sticky ?: false,
             // a series never "goes away after it rings"
             dropAfter = !repeat.repeats && (dropAfter ?: dao.get(ReminderEntity.idFor(noteId, blockId))?.dropAfter ?: false),
+            ringOn = ringOn ?: dao.get(ReminderEntity.idFor(noteId, blockId))?.ringOn ?: "",
             at = System.currentTimeMillis(),
         )
         put(r)
@@ -170,7 +171,7 @@ class Reminders(private val ctx: Context, private val db: NotedDatabase) {
             if (r.blockId.isNotEmpty() && line == null) { dao.delete(r.id); continue }
 
             val skip = line?.done == true && !r.repeat.repeats
-            if (!skip) Notifier.show(ctx, r, note.title, line, blocks)
+            if (!skip && r.ringsHere) Notifier.show(ctx, r, note.title, line, blocks)
 
             var nr = r
             if (r.snoozeAt != null && r.snoozeAt <= now + slack) nr = nr.copy(snoozeAt = null)
@@ -200,7 +201,7 @@ class Reminders(private val ctx: Context, private val db: NotedDatabase) {
         val note = notes.get(was.noteId) ?: return
         val blocks = Blocks.parse(note.blocks)
         val line = if (was.blockId.isEmpty()) null else blocks.firstOrNull { it.id == was.blockId } ?: return
-        if (line?.done == true && !was.repeat.repeats) return
+        if (line?.done == true && !was.repeat.repeats || !was.ringsHere) return
         Notifier.show(ctx, was, note.title, line, blocks)
     }
 

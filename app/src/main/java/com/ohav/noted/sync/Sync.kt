@@ -571,7 +571,7 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
                 anchor = f["anchor"] as? String ?: return, occ = f["occ"] as? String ?: return,
                 zone = f["zone"] as? String ?: java.time.ZoneId.systemDefault().id, rule = f["rule"] as? String ?: "",
                 until = f["until"] as? String, fired = f["fired"] == true, snoozeAt = (f["snoozeAt"] as? Number)?.toLong(),
-                sticky = f["sticky"] == true, dropAfter = f["dropAfter"] == true, at = at,
+                sticky = f["sticky"] == true, dropAfter = f["dropAfter"] == true, ringOn = f["ringOn"] as? String ?: "", at = at,
             )
             rd.upsert(r)
             if (r.blockId.isEmpty()) rd.mirror(r.noteId, r.occAt)
@@ -599,7 +599,7 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
                 mapOf(
                     "noteId" to r.noteId, "blockId" to r.blockId, "anchor" to r.anchor, "occ" to r.occ, "zone" to r.zone,
                     "rule" to r.rule, "until" to r.until, "fired" to r.fired, "snoozeAt" to r.snoozeAt, "sticky" to r.sticky,
-                    "dropAfter" to r.dropAfter, "at" to at, "deleted" to false, "by" to "android",
+                    "dropAfter" to r.dropAfter, "ringOn" to r.ringOn, "at" to at, "deleted" to false, "by" to "android",
                 ),
             )
             remShadows[r.id] = at

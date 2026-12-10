@@ -65,6 +65,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.pointerInput
@@ -126,6 +129,8 @@ private const val DAYS_AHEAD = 120
 @Stable
 private class PickerModel(start: LocalDateTime, repeat: Repeat, val existing: ReminderEntity?) {
     var at by mutableStateOf(start)
+    /** Where it rings: "" both, "phone", "pc" — the two device icons in the set bar. */
+    var ringOn by mutableStateOf(existing?.ringOn ?: "")
     var repeat by mutableStateOf(repeat)
     var calOpen by mutableStateOf(false)
     var calMonth by mutableStateOf(YearMonth.from(start))
@@ -133,7 +138,7 @@ private class PickerModel(start: LocalDateTime, repeat: Repeat, val existing: Re
     var asking by mutableStateOf(false)
     var saved = false
     private val initial = start to repeat
-    val dirty get() = at != initial.first || repeat != initial.second
+    val dirty get() = at != initial.first || repeat != initial.second || ringOn != (existing?.ringOn ?: "")
 }
 
 /**
@@ -201,7 +206,7 @@ fun openReminderPicker(
         }
         val setTime: () -> Unit = {
             app.scope.launch(Dispatchers.Main) {
-                val r = app.reminders.set(noteId, blockId, m.at, m.repeat, sticky = ui.sticky, dropAfter = ui.drop && !m.repeat.repeats)
+                val r = app.reminders.set(noteId, blockId, m.at, m.repeat, sticky = ui.sticky, dropAfter = ui.drop && !m.repeat.repeats, ringOn = m.ringOn)
                 m.saved = true
                 prefs.edit().putBoolean("sticky", ui.sticky).putBoolean("drop", ui.drop).apply()
                 toasts.show("תזכורת נקבעה · ${fmtRel(r.occAt)}", Ph.BellRinging, action = "ביטול") {
@@ -728,8 +733,13 @@ private fun TimeSetBar(m: PickerModel, onSet: () -> Unit) {
     val scope = rememberCoroutineScope()
     val now = LocalDateTime.now()
     val past = m.at <= now
-    val sub = When.until(m.at, now) + When.repeat(m.repeat).let { if (it.isEmpty()) "" else " · $it" }
-    Text(sub, style = t.label, color = if (past) c.danger else c.ink2, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp), textAlign = TextAlign.Center)
+    val sub = When.until(m.at, now) + When.repeat(m.repeat).let { if (it.isEmpty()) "" else " · $it" } +
+        when (m.ringOn) { "phone" -> " · רק בטלפון"; "pc" -> " · רק במחשב"; else -> "" }
+    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        Text(sub, style = t.label, color = if (past) c.danger else c.ink2, textAlign = TextAlign.Center, modifier = Modifier.weight(1f, fill = false))
+        Spacer(Modifier.width(10.dp))
+        RingOn(m)
+    }
     val shake = remember { Animatable(0f) }
     Btn(
         (if (m.existing != null) "עדכן תזכורת · " else "קבע תזכורת · ") + When.short(m.at),
@@ -745,6 +755,49 @@ private fun TimeSetBar(m: PickerModel, onSet: () -> Unit) {
         } else {
             haptics.confirm()
             onSet()
+        }
+    }
+}
+
+/** Phone / computer: where it rings. Both on by default; at least one always stays on. */
+@Composable
+private fun RingOn(m: PickerModel) {
+    val haptics = Noted.haptics
+    val phone = m.ringOn != "pc"
+    val pc = m.ringOn != "phone"
+    fun set(p: Boolean, d: Boolean): Boolean {
+        if (!p && !d) { haptics.reject(); return false }
+        m.ringOn = if (p && d) "" else if (p) "phone" else "pc"
+        haptics.toggle(p && d)
+        return true
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        RingDevice(Ph.DeviceMobile, "מצלצל בטלפון", phone) { set(!phone, pc) }
+        RingDevice(Ph.Desktop, "מצלצל במחשב", pc) { set(phone, !pc) }
+    }
+}
+
+@Composable
+private fun RingDevice(icon: ImageVector, label: String, on: Boolean, onTap: () -> Boolean) {
+    val c = Noted.colors
+    val bg by animateColorAsState(if (on) c.accentSoft else c.accentSoft.copy(alpha = 0f), Motion.glide(), label = "ringOnBg")
+    val tint by animateColorAsState(if (on) c.accent else c.ink3.copy(alpha = .5f), Motion.glide(), label = "ringOnTint")
+    val shake = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    Box(
+        Modifier
+            .graphicsLayer { translationX = shake.value * 5.dp.toPx() }
+            .size(34.dp).clip(CircleShape).background(bg)
+            .press(scale = .84f, haptic = false) {
+                if (!onTap()) scope.launch { shake.snapTo(0f); shake.animateTo(0f, Motion.touch(), initialVelocity = 14f) }
+            }
+            .semantics { contentDescription = label; stateDescription = if (on) "פועל" else "כבוי" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
+        // off: a thin stroke across, so it reads as "not here" and not just pale
+        androidx.compose.animation.AnimatedVisibility(!on, enter = fadeIn(Motion.glide()), exit = fadeOut(Motion.glide())) {
+            Box(Modifier.size(width = 22.dp, height = 1.8.dp).graphicsLayer { rotationZ = -45f }.background(tint, CircleShape))
         }
     }
 }

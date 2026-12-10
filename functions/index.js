@@ -301,7 +301,7 @@ exports.reminderWritten = onDocumentWritten('users/{uid}/reminders/{id}', async 
   if (!after?.exists) return;
   const r = after.data();
   const data = { kind: 'rem', id: ev.params.id };
-  for (const k of ['noteId', 'blockId', 'anchor', 'occ', 'zone', 'rule', 'until']) data[k] = r[k] == null ? '' : String(r[k]);
+  for (const k of ['noteId', 'blockId', 'anchor', 'occ', 'zone', 'rule', 'until', 'ringOn']) data[k] = r[k] == null ? '' : String(r[k]);
   for (const k of ['at', 'snoozeAt']) data[k] = r[k] == null ? '' : String(r[k]);
   for (const k of ['fired', 'sticky', 'dropAfter', 'deleted']) data[k] = r[k] ? '1' : '0';
   try {
