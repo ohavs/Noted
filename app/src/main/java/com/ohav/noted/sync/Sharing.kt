@@ -118,11 +118,10 @@ class Sharing(private val account: Account, private val sync: Sync, private val 
             ref.set(doc).await()
             // the server answers on the invite itself (a cold start can take a few seconds)
             val state = withTimeoutOrNull(20_000) {
-                var st: com.google.firebase.firestore.DocumentSnapshot
-                while (true) {
-                    st = ref.get(com.google.firebase.firestore.Source.SERVER).await()
-                    if (st.getString("state") != null) break
+                var st = ref.get(com.google.firebase.firestore.Source.SERVER).await()
+                while (st.getString("state") == null) {
                     delay(900)
+                    st = ref.get(com.google.firebase.firestore.Source.SERVER).await()
                 }
                 st
             }

@@ -723,8 +723,6 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
         return true
     }
 
-    /** Paste plain text at the cursor of the focused block
-
     /** Paste plain text at the cursor of the focused block (multi-line becomes several blocks). */
     fun paste(text: String) {
         val b = current ?: return
