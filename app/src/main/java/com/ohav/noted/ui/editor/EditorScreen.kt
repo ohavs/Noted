@@ -279,6 +279,7 @@ fun EditorHost(app: NotedApp, nav: EditorNav, toasts: ToastState) {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val overlays = LocalOverlays.current
+    val haptics = Noted.haptics
     val state = remember(n.id) { EditorState(n.id, n.title, Blocks.parse(n.blocks)) }
     // only this note's row: other notes saving never recompose the editor
     val live by remember(n.id) {
@@ -746,6 +747,7 @@ private fun EditorPage(
     var origin by remember { mutableStateOf(Offset.Zero) }
     val scroll = rememberScrollState()
     val overlays = LocalOverlays.current
+    val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val remindNow = LocalRemind.current
     // opened from the quick-create widget: start what was asked for once the page has grown in
