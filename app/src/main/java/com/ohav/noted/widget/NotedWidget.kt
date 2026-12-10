@@ -388,7 +388,10 @@ internal fun Card(n: NoteEntity, c: WColors, context: Context, priv: Int = 0) {
     val hideTitle = priv and com.ohav.noted.data.Privacy.BLUR_TITLE != 0
     val blocks = remember(n.blocks, hideBody) { if (hideBody) emptyList() else Blocks.parse(n.blocks) }
     val canTick = remember(n.share) { Share.parse(n.share).role != Share.ROLE_VIEWER }
-    val real = blocks.filter { it.type != BlockType.Divider && (it.type !in TEXT || clean(it.text).isNotBlank()) }
+    // a shopping list shows just its items (no department headings, photos or cart); a ticked one goes to the cart
+    val shop = remember(blocks) { com.ohav.noted.data.Shop.isList(blocks) }
+    val real = if (shop) blocks.filter { it.type == BlockType.Check && clean(it.text).isNotBlank() }
+    else blocks.filter { it.type != BlockType.Divider && (it.type !in TEXT || clean(it.text).isNotBlank()) }
     // done rows sink to the bottom and, a moment after the tick, leave the card
     val lines = real.filter { Ticked.shows(it) }
     val gone = real.size - lines.size
@@ -414,18 +417,22 @@ internal fun Card(n: NoteEntity, c: WColors, context: Context, priv: Int = 0) {
                 { RText(fmtRel(at), c.noteInk2, 12f, GlanceModifier.defaultWeight(), weight = W.Medium, maxLines = 1) },
             )
         }
+        // gaps are paddings, not Spacers: a Glance Column keeps at most 10 children and drops the rest
         rows.forEachIndexed { i, b ->
-            Spacer(GlanceModifier.height(if (i == 0 && n.title.isNotBlank()) 6.dp else 3.dp))
-            Line(n, b, c, canTick)
+            Line(n, b, c, canTick, top = if (i == 0 && n.title.isNotBlank()) 6.dp else 3.dp, qty = if (shop) com.ohav.noted.data.Shop.qty(b.extra) else "")
         }
         if (hideBody) {
-            Spacer(GlanceModifier.height(4.dp))
-            RText(if (locked) "נעול" else "מוסתר", c.noteInk2, 12f, GlanceModifier.fillMaxWidth(), weight = W.Medium, maxLines = 1)
+            RText(if (locked) "נעול" else "מוסתר", c.noteInk2, 12f, GlanceModifier.fillMaxWidth().padding(top = 4.dp), weight = W.Medium, maxLines = 1)
+        }
+        if (shop && lines.isEmpty() && !hideBody) {
+            RText(if (gone > 0) "הכל בעגלה" else "הרשימה ריקה", c.noteInk2, 13f, GlanceModifier.fillMaxWidth().padding(top = 6.dp), weight = W.Medium, maxLines = 1)
         }
         if (rest > 0 || gone > 0) {
-            Spacer(GlanceModifier.height(4.dp))
-            val more = listOfNotNull("ועוד $rest".takeIf { rest > 0 }, "✓ $gone בוצעו".takeIf { gone > 0 }).joinToString("  ·  ")
-            RText(more, c.noteInk2, 12f, GlanceModifier.fillMaxWidth(), weight = W.Medium, maxLines = 1)
+            val more = listOfNotNull(
+                "ועוד $rest".takeIf { rest > 0 },
+                (if (shop) "🛒 $gone בעגלה" else "✓ $gone בוצעו").takeIf { gone > 0 },
+            ).joinToString("  ·  ")
+            RText(more, c.noteInk2, 12f, GlanceModifier.fillMaxWidth().padding(top = 4.dp), weight = W.Medium, maxLines = 1)
         }
     }
 }
@@ -435,31 +442,34 @@ internal val TEXT = setOf(BlockType.P, BlockType.H1, BlockType.H2, BlockType.H3,
 internal fun clean(s: String) = s.replace("​", "").trim()
 
 @Composable
-internal fun Line(n: NoteEntity, b: Block, c: WColors, canTick: Boolean) {
+internal fun Line(n: NoteEntity, b: Block, c: WColors, canTick: Boolean, top: Dp = 0.dp, qty: String = "") {
     val text = clean(b.text)
     val indent = (b.indent.coerceIn(0, 3) * 12).dp
     when (b.type) {
+        // kept shallow (an open box is a lone Image, no frame): rows nested too deep vanish, leaving a gap
         BlockType.Check -> RRow(
-            GlanceModifier.fillMaxWidth().absolutePadding(right = indent).let {
+            GlanceModifier.fillMaxWidth().absolutePadding(top = top, right = indent).let {
                 if (canTick) it.clickable(actionRunCallback<ToggleCheck>(actionParametersOf(NOTE to n.id, BLOCK to b.id))) else it
             },
             {
-                Box(GlanceModifier.size(20.dp), contentAlignment = Alignment.Center) {
-                    if (b.done) {
+                if (b.done) {
+                    Box(GlanceModifier.size(20.dp), contentAlignment = Alignment.Center) {
                         Image(ImageProvider(R.drawable.wg_box_fill), null, GlanceModifier.size(20.dp), colorFilter = ColorFilter.tint(c.noteInk.p))
                         Image(ImageProvider(R.drawable.wg_tick), null, GlanceModifier.size(20.dp), colorFilter = ColorFilter.tint(c.note(NoteColor.of(n.color)).p))
-                    } else {
-                        Image(ImageProvider(R.drawable.wg_box), "לסמן", GlanceModifier.size(20.dp), colorFilter = ColorFilter.tint(c.boxOff.p))
                     }
+                } else {
+                    Image(ImageProvider(R.drawable.wg_box), "לסמן", GlanceModifier.size(20.dp), colorFilter = ColorFilter.tint(c.boxOff.p))
                 }
             },
-            { Spacer(GlanceModifier.width(9.dp)) },
             {
                 RText(
                     text, if (b.done) c.noteInk2 else c.noteInk, 14f,
-                    GlanceModifier.defaultWeight().padding(vertical = 2.dp),
+                    GlanceModifier.defaultWeight().absolutePadding(right = 9.dp, top = 2.dp, bottom = 2.dp),
                     maxLines = 2, strike = b.done,
                 )
+            },
+            {
+                if (qty.isNotEmpty()) RText(qty, c.noteInk2, 13f, GlanceModifier.absolutePadding(left = 8.dp), weight = W.Medium, maxLines = 1)
             },
         )
         BlockType.Images, BlockType.Voice, BlockType.Draw, BlockType.Link, BlockType.Place -> RText(
@@ -468,7 +478,7 @@ internal fun Line(n: NoteEntity, b: Block, c: WColors, canTick: Boolean) {
                 BlockType.Place -> MediaExtra.place(b.extra)?.let { "📍 " + it.name.ifBlank { it.address } } ?: "מקום"
                 else -> "קישור"
             },
-            c.noteInk2, 13f, GlanceModifier.fillMaxWidth().absolutePadding(right = indent), weight = W.Medium, maxLines = 1,
+            c.noteInk2, 13f, GlanceModifier.fillMaxWidth().absolutePadding(top = top, right = indent), weight = W.Medium, maxLines = 1,
         )
         else -> {
             val h = b.type == BlockType.H1 || b.type == BlockType.H2 || b.type == BlockType.H3
@@ -477,7 +487,7 @@ internal fun Line(n: NoteEntity, b: Block, c: WColors, canTick: Boolean) {
                 lead + text,
                 if (b.type == BlockType.Quote) c.noteInk2 else c.noteInk,
                 if (h) 14.5f else 13.5f,
-                GlanceModifier.fillMaxWidth().absolutePadding(right = indent),
+                GlanceModifier.fillMaxWidth().absolutePadding(top = top, right = indent),
                 weight = if (h) W.Bold else W.Normal,
                 maxLines = if (h) 1 else 3,
             )

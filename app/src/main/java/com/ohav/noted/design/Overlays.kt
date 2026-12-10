@@ -49,7 +49,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
@@ -127,7 +132,7 @@ class SheetState {
     }
 }
 
-/** Bottom sheet on the glide spring; drag the grabber or title down (or fling) to dismiss. */
+/** Bottom sheet on the glide spring; drag it down anywhere (the body once it's scrolled to the top), or fling, to dismiss. */
 @Composable
 fun SheetHost(state: SheetState) {
     val c = Noted.colors
@@ -148,11 +153,41 @@ fun SheetHost(state: SheetState) {
     if (state.open) key(state.gen) { BackHandler { scope.launch { state.dismiss() } } }
     val content = state.content ?: return
 
-    val drag = rememberDraggableState { dy ->
+    // the sheet follows the finger: down = toward closed, past open = a little give
+    fun pull(dy: Float, clamp: Boolean = false) {
         scope.launch {
             var v = p.value - dy / h
-            if (v > 1f) v = 1f + (v - 1f) * .15f
+            if (v > 1f) v = if (clamp) 1f else 1f + (v - 1f) * .15f
             p.snapTo(v)
+        }
+    }
+    suspend fun settle(vel: Float) {
+        if ((vel > 1400f || p.value < .6f) && state.dismiss()) Unit
+        else p.animateTo(1f, Motion.glide(), initialVelocity = -vel / h)
+    }
+    val drag = rememberDraggableState { dy -> pull(dy) }
+    // anywhere in the body: a downward drag the content can't scroll (already at its top) pulls the sheet;
+    // dragging back up first returns the sheet before the content scrolls
+    val body = remember {
+        object : NestedScrollConnection {
+            var pulled = false // this gesture moved the sheet (not merely caught it opening)
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || available.y >= 0f || !pulled || p.value >= 1f) return Offset.Zero
+                pull(available.y, clamp = true)
+                return Offset(0f, available.y)
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+                pulled = true
+                pull(available.y)
+                return Offset(0f, available.y)
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (!pulled) return Velocity.Zero
+                pulled = false
+                settle(available.y)
+                return available
+            }
         }
     }
     Box(Modifier.fillMaxSize()) {
@@ -179,10 +214,7 @@ fun SheetHost(state: SheetState) {
             Column(
                 Modifier.fillMaxWidth().draggable(
                     drag, Orientation.Vertical,
-                    onDragStopped = { vel ->
-                        if ((vel > 1400f || p.value < .6f) && state.dismiss()) Unit
-                        else p.animateTo(1f, Motion.glide(), initialVelocity = -vel / h)
-                    },
+                    onDragStopped = { vel -> settle(vel) },
                 ),
             ) {
                 Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
@@ -193,7 +225,7 @@ fun SheetHost(state: SheetState) {
             val footer = state.footer
             val scroll = rememberScrollState()
             val viewport = remember { mutableIntStateOf(0) }
-            Column(Modifier.weight(1f, fill = false).onSizeChanged { viewport.intValue = it.height }.verticalScroll(scroll).padding(horizontal = 20.dp)) {
+            Column(Modifier.weight(1f, fill = false).onSizeChanged { viewport.intValue = it.height }.nestedScroll(body).verticalScroll(scroll).padding(horizontal = 20.dp)) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalSheetViewport provides viewport) { content() }
             }
             if (footer != null) {

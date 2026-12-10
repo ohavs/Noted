@@ -481,19 +481,20 @@ private fun QtyPicker(q: String, onChange: (String) -> Unit) {
         return if (u.isEmpty() && v == 1.0) "" else if (u.isEmpty()) num else "$num $u"
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // RTL: plus at the start (right), minus at the end (left)
         Box(
-            Modifier.size(52.dp).press(scale = .9f) { if (n - step >= step - 1e-9) { haptics.tick(); onChange(fmt(n - step, unit)) } else haptics.reject() }
-                .clip(Shapes.md).background(c.bg2),
+            Modifier.size(52.dp).press(scale = .9f) { haptics.tick(); onChange(fmt(n + step, unit)) }.clip(Shapes.md).background(c.bg2),
             contentAlignment = Alignment.Center,
-        ) { Icon(Ph.Minus, "פחות", Modifier.size(20.dp), tint = c.ink) }
+        ) { Icon(Ph.Plus, "יותר", Modifier.size(20.dp), tint = c.ink) }
         Text(
             (if (n % 1.0 == 0.0) n.toLong().toString() else n.toString()) + if (unit.isNotEmpty()) " $unit" else "",
             style = t.bodyStrong, color = c.ink, textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
         )
         Box(
-            Modifier.size(52.dp).press(scale = .9f) { haptics.tick(); onChange(fmt(n + step, unit)) }.clip(Shapes.md).background(c.bg2),
+            Modifier.size(52.dp).press(scale = .9f) { if (n - step >= step - 1e-9) { haptics.tick(); onChange(fmt(n - step, unit)) } else haptics.reject() }
+                .clip(Shapes.md).background(c.bg2),
             contentAlignment = Alignment.Center,
-        ) { Icon(Ph.Plus, "יותר", Modifier.size(20.dp), tint = c.ink) }
+        ) { Icon(Ph.Minus, "פחות", Modifier.size(20.dp), tint = c.ink) }
     }
     Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         units.forEach { u ->
