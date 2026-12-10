@@ -380,7 +380,7 @@ private fun FullContent(n: NoteEntity, blocks: List<Block>, onToggleCheck: (Stri
                     b.text, b.done, c.note(NoteColor.of(n.color)),
                     remind = reminders[ReminderEntity.idFor(n.id, b.id)]?.let { fmtRel(it.occAt) },
                     place = placeChips[ReminderEntity.idFor(n.id, b.id)],
-                    pic = if (b.extra.isEmpty()) null else com.ohav.noted.data.MediaExtra.pics(b.extra).firstOrNull(),
+                    pics = if (b.extra.isEmpty()) emptyList() else com.ohav.noted.data.MediaExtra.pics(b.extra),
                     qty = com.ohav.noted.data.Shop.qty(b.extra),
                     onLongPress = { onDeleteLine(b.id) },
                     onDelete = { onDeleteLine(b.id) },
@@ -606,7 +606,7 @@ fun DoneDelete(shown: Boolean, modifier: Modifier = Modifier, copy: String? = nu
 /** Checklist row: squircle box fills and draws its tick, text greys out under a growing strike. */
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-fun CheckRow(text: String, done: Boolean, tick: Color, remind: String? = null, place: PlaceChip? = null, pic: com.ohav.noted.data.Pic? = null, qty: String = "", onLongPress: (() -> Unit)? = null, onDelete: (() -> Unit)? = null, onToggle: () -> Unit) {
+fun CheckRow(text: String, done: Boolean, tick: Color, remind: String? = null, place: PlaceChip? = null, pics: List<com.ohav.noted.data.Pic> = emptyList(), qty: String = "", onLongPress: (() -> Unit)? = null, onDelete: (() -> Unit)? = null, onToggle: () -> Unit) {
     val c = Noted.colors
     val t = Noted.type
     val haptics = Noted.haptics
@@ -667,7 +667,7 @@ fun CheckRow(text: String, done: Boolean, tick: Color, remind: String? = null, p
             }
         }
         if (qty.isNotEmpty()) Text("×$qty", style = t.meta, color = c.noteInk2, maxLines = 1, modifier = Modifier.padding(start = 6.dp, top = 3.dp))
-        if (pic != null) com.ohav.noted.ui.media.LineThumb(pic, Modifier.padding(start = 6.dp).graphicsLayer { alpha = 1f - .4f * p })
+        if (pics.isNotEmpty()) com.ohav.noted.ui.media.LineThumb(pics, tick, Modifier.padding(start = 6.dp).graphicsLayer { alpha = 1f - .4f * p })
         // always in the row (zero-wide when hidden) so the row's spacing never jumps as copy / × slide in
         if (onDelete != null) Box { DoneDelete(done, copy = text, onDelete = onDelete) }
     }

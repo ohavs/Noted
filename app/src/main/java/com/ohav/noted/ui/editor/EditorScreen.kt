@@ -77,6 +77,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -518,6 +519,10 @@ fun EditorHost(app: NotedApp, nav: EditorNav, toasts: ToastState) {
                 if (on) toasts.show("כל מוצר עבר למחלקה שלו", Ph.ShoppingCart, action = "ביטול", millis = 4000) { state.undo() }
                 else toasts.show("חזר לפתק רגיל", Ph.ShoppingCart, action = "ביטול", millis = 4000) { state.undo() }
             }
+            if (state.shop && !state.readOnly) SheetRow(Ph.ListBullets, "מחלקות הקניות") {
+                overlays.sheet.close()
+                scope.launch { delay(180); deptsSheet(overlays, state, toasts) }
+            }
             SheetRow(Ph.Copy, "העתקת הטקסט") {
                 overlays.sheet.close()
                 val (title, blocks) = state.content()
@@ -784,13 +789,15 @@ private fun EditorPage(
             val said = blk?.takeIf { it.type == BlockType.Voice }?.let { com.ohav.noted.data.MediaExtra.voice(it.extra)?.text }.orEmpty()
             if (said.isNotBlank()) SheetRow(Ph.TextT, "התמלול כטקסט בפתק") { state.addTextAfter(id, said); overlays.sheet.close() }
             if (blk != null && blk.type in TEXT_TYPES && blk.text.isNotBlank()) {
-                if (com.ohav.noted.data.MediaExtra.pics(blk.extra).isNotEmpty()) SheetRow(Ph.Image, "הסרת התמונה מהשורה") {
+                val has = com.ohav.noted.data.MediaExtra.pics(blk.extra).size
+                if (has < MAX_LINE_PICS) {
+                    SheetRow(Ph.Camera, if (has > 0) "עוד צילום לשורה" else "צילום לשורה") { overlays.sheet.close(); media.linePic(id, camera = true) }
+                    SheetRow(Ph.Images, if (has > 0) "עוד תמונות מהגלריה לשורה" else "תמונה מהגלריה לשורה") { overlays.sheet.close(); media.linePic(id, camera = false) }
+                }
+                if (has > 0) SheetRow(Ph.Image, if (has > 1) "הסרת $has התמונות מהשורה" else "הסרת התמונה מהשורה") {
                     state.clearLinePic(id)
                     overlays.sheet.close()
-                    toasts.show("התמונה הוסרה מהשורה", Ph.Trash, action = "ביטול", millis = 4000) { state.undo() }
-                } else {
-                    SheetRow(Ph.Camera, "צילום לשורה") { overlays.sheet.close(); media.linePic(id, camera = true) }
-                    SheetRow(Ph.Images, "תמונה מהגלריה לשורה") { overlays.sheet.close(); media.linePic(id, camera = false) }
+                    toasts.show(if (has > 1) "התמונות הוסרו מהשורה" else "התמונה הוסרה מהשורה", Ph.Trash, action = "ביטול", millis = 4000) { state.undo() }
                 }
             }
             SheetRow(Ph.ArrowUp, "הזזה למעלה") { state.moveBy(id, -1); overlays.sheet.close() }
@@ -1296,19 +1303,14 @@ private fun BlockRow(
                 }
             }
         }
-        // the line's own picture: small at its end, tap to see it full size
+        // the line's own pictures: small at its end (more peek from behind), tap to page them full size
         if (b.type in TEXT_TYPES && b.extra.isNotEmpty()) {
-            com.ohav.noted.data.MediaExtra.pics(b.extra).firstOrNull()?.let { p ->
+            val pics = com.ohav.noted.data.MediaExtra.pics(b.extra)
+            if (pics.isNotEmpty()) {
                 val media = LocalMedia.current
-                com.ohav.noted.ui.media.MediaImage(
-                    p.f,
-                    Modifier
-                        .padding(top = 2.dp, start = 6.dp)
-                        .size(38.dp)
-                        .press(scale = .9f) { haptics.light(); media?.viewer = b.id to 0 }
-                        .clip(com.ohav.noted.design.Squircle(11.dp)),
-                    maxPx = 160,
-                )
+                com.ohav.noted.ui.media.PicStack(
+                    pics, 38.dp, LocalPaper.current.takeOrElse { c.surface }, Modifier.padding(top = 2.dp, start = 6.dp), maxPx = 160,
+                ) { haptics.light(); media?.viewer = b.id to 0 }
             }
         }
         // an open line offers copy; a ticked one its own × in the same place (long press on the box still works too)

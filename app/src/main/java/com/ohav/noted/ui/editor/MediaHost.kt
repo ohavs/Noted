@@ -167,9 +167,11 @@ class MediaHost(
         val line = lineTarget
         lineTarget = null
         scope.launch {
-            val pics = if (line != null) uris.take(1).mapNotNull { Media.importImage(ctx, it, doc, maxPx = 1280) } else uris.mapNotNull { Media.importImage(ctx, it, doc) }
+            val room = line?.let { l -> MAX_LINE_PICS - (state.blocks.firstOrNull { it.id == l }?.let { MediaExtra.pics(it.extra).size } ?: 0) } ?: 0
+            if (line != null && room <= 0) { toasts.show("לשורה יש כבר $MAX_LINE_PICS תמונות", Ph.Images); return@launch }
+            val pics = if (line != null) uris.take(room).mapNotNull { Media.importImage(ctx, it, doc, maxPx = 1280) } else uris.mapNotNull { Media.importImage(ctx, it, doc) }
             if (pics.isEmpty()) toasts.show("לא הצלחנו לטעון את התמונה", Ph.WarningCircle)
-            else if (line != null) { state.setLinePic(line, pics.first()); haptics.confirm() }
+            else if (line != null) { state.addLinePics(line, pics); haptics.confirm() }
             else { state.addPics(at, pics); haptics.confirm() }
         }
     }

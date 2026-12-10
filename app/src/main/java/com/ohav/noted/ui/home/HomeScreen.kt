@@ -179,7 +179,9 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
                 // a locked note is found by its title only
                 else notes.filter { n -> n.title.contains(q, true) || !privacy.locked(n.id) && Blocks.parse(n.blocks).any { it.text.contains(q, true) } }
             }
-            shownCat == "all" -> notes
+            // a shared folder's notes stay in its own tab, out of "all notes"
+            shownCat == "all" -> tree.tops.filter { it.share.isNotEmpty() || it.foreign }.flatMap { tree.family(it.id) }.toSet()
+                .let { sharedIds -> if (sharedIds.isEmpty()) notes else notes.filter { it.categoryId !in sharedIds } }
             else -> tree.family(shownCat).let { fam -> notes.filter { it.categoryId in fam } }
         }
     }

@@ -52,6 +52,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ohav.noted.data.Media
@@ -289,18 +290,49 @@ fun picRatio(ctx: Context, name: String): Float {
     return if (o.outWidth > 0 && o.outHeight > 0) o.outWidth.toFloat() / o.outHeight else 1f
 }
 
-/** A line's own picture, small; a tap opens it full screen over everything (in a window of its own). */
+/**
+ * A line's pictures, small: the first one as it always was, and when there are more, the next one
+ * peeking out from behind it (tilted, toward the end side) — the full-screen viewer pages them.
+ * [paper] rims the front picture so the two read as a stack.
+ */
 @Composable
-fun LineThumb(pic: Pic, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 30.dp) {
+fun PicStack(
+    pics: List<Pic>, size: androidx.compose.ui.unit.Dp, paper: Color, modifier: Modifier = Modifier,
+    maxPx: Int = 200, onClick: () -> Unit,
+) {
+    val first = pics.firstOrNull() ?: return
+    val second = pics.getOrNull(1)
+    val peek = if (second != null) size * .16f else 0.dp
+    val rtl = LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    Box(modifier.size(size + peek, size).press(scale = .9f, onClick = onClick)) {
+        if (second != null) MediaImage(
+            second.f,
+            Modifier
+                .align(Alignment.CenterEnd)
+                .size(size * .84f)
+                .graphicsLayer { rotationZ = if (rtl) -8f else 8f; alpha = .9f }
+                .clip(Squircle(size * .28f)),
+            maxPx = maxPx / 2,
+        )
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .size(size)
+                .then(if (second != null) Modifier.clip(Squircle(size * .3f)).background(paper).padding(1.5.dp) else Modifier),
+        ) {
+            MediaImage(first.f, Modifier.fillMaxSize().clip(Squircle(size * .3f)), maxPx = maxPx)
+        }
+    }
+}
+
+/** A line's own pictures, small; a tap opens them full screen over everything (in a window of its own). */
+@Composable
+fun LineThumb(pics: List<Pic>, paper: Color, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 30.dp) {
     val haptics = Noted.haptics
     var open by remember { mutableStateOf(false) }
-    MediaImage(
-        pic.f,
-        modifier.size(size).press(scale = .9f) { haptics.light(); open = true }.clip(Squircle(size * .3f)),
-        maxPx = 160,
-    )
+    PicStack(pics, size, paper, modifier, maxPx = 160) { haptics.light(); open = true }
     if (open) androidx.compose.ui.window.Dialog(
         onDismissRequest = { open = false },
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) { ImageViewer(listOf(pic), 0, onClose = { open = false }, onRemove = null) }
+    ) { ImageViewer(pics, 0, onClose = { open = false }, onRemove = null) }
 }

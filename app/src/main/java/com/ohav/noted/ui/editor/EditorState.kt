@@ -26,6 +26,9 @@ import kotlin.math.min
  * Every text field starts with this invisible character. Deleting it is how a backspace at the
  * start of a block shows up (soft keyboards send nothing for an empty field otherwise).
  */
+/** Pictures one line (a shopping item, a task) can hold. */
+const val MAX_LINE_PICS = 8
+
 const val SENTINEL = "​"
 
 val TEXT_TYPES = setOf(BlockType.P, BlockType.H1, BlockType.H2, BlockType.H3, BlockType.Quote, BlockType.Bullet, BlockType.Num, BlockType.Check)
@@ -119,6 +122,7 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
         // a shopping list opens laid out, with its row to add with
         if (shop) {
             val before = this.blocks.filter { it.text.isNotBlank() || it.type !in TEXT_TYPES }.map { it.id }
+            if (retitleShop()) version = 1
             arrangeShop()
             if (this.blocks.filter { it.text.isNotBlank() || it.type !in TEXT_TYPES }.map { it.id } != before) version = 1
         }
@@ -617,15 +621,23 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
         val b = blocks.firstOrNull { it.id == id } ?: return
         val pics = MediaExtra.pics(b.extra)
         if (index !in pics.indices) return
-        if (b.type in TEXT_TYPES) clearLinePic(id) else if (pics.size == 1) delete(id) else setExtra(id, MediaExtra.ofPics(pics.filterIndexed { i, _ -> i != index }))
+        if (b.type in TEXT_TYPES) {
+            if (pics.size == 1) clearLinePic(id)
+            else setExtra(id, withLinePics(b.extra, pics.filterIndexed { i, _ -> i != index }))
+        } else if (pics.size == 1) delete(id) else setExtra(id, MediaExtra.ofPics(pics.filterIndexed { i, _ -> i != index }))
     }
 
-    /** A line's own picture (shown small at its end; one per line, a new one replaces it). */
-    fun setLinePic(id: String, pic: Pic) {
+    /** Adds pictures to a line's own (shown small at its end, the next ones peeking from behind). */
+    fun addLinePics(id: String, add: List<Pic>) {
         val b = blocks.firstOrNull { it.id == id }?.takeIf { it.type in TEXT_TYPES } ?: return
-        val pics = JSONObject(MediaExtra.ofPics(listOf(pic))).getJSONArray("pics")
-        val o = if (b.extra.isEmpty()) JSONObject() else runCatching { JSONObject(b.extra) }.getOrDefault(JSONObject())
-        setExtra(b.id, o.put("pics", pics).toString())
+        setExtra(b.id, withLinePics(b.extra, MediaExtra.pics(b.extra) + add))
+    }
+
+    /** A line's payload [x] with its pictures set to [pics] (its quantity / category kept). */
+    private fun withLinePics(x: String, pics: List<Pic>): String {
+        if (pics.isEmpty()) return Shop.put(x, "pics", "")
+        val o = if (x.isEmpty()) JSONObject() else runCatching { JSONObject(x) }.getOrDefault(JSONObject())
+        return o.put("pics", JSONObject(MediaExtra.ofPics(pics.take(MAX_LINE_PICS))).getJSONArray("pics")).toString()
     }
 
     /** Takes a line's picture off (keeping its quantity / category). */
@@ -702,6 +714,25 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
         b.extra = Shop.put(b.extra, "cat", key)
         arrangeShop()
         changed()
+    }
+
+    /** The departments were rearranged (names, order, added, removed): the list follows. */
+    fun relayoutShop() {
+        if (!shop) return
+        val titled = retitleShop()
+        if (arrangeShop() || titled) changed()
+    }
+
+    /** Department headings take their department's current name; returns whether any changed. */
+    private fun retitleShop(): Boolean {
+        var any = false
+        blocks.forEach { b ->
+            val k = b.shopKey
+            if (k.isEmpty() || k == Shop.CART) return@forEach
+            val title = Shop.cat(k).takeIf { it.key == k }?.title ?: return@forEach
+            if (b.text != title) { b.setText(title); any = true }
+        }
+        return any
     }
 
     /** Deletes every item in the cart (one undo step). */

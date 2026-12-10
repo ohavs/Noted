@@ -1,6 +1,10 @@
 package com.ohav.noted.data
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -8,7 +12,8 @@ import org.json.JSONObject
  * blocks (category headings are H3 lines with `{"shop": key}` in their extra, items are checkbox
  * rows), so every other surface — the site, the widget, the watch — shows it as it is.
  * Items find their category in a built-in dictionary, or in what this device learned when an item
- * was moved by hand.
+ * was moved by hand. The departments themselves (names, order, new ones) are the user's own: one
+ * arrangement for every shopping list, kept with the account (`users/{uid}/prefs/shop`).
  */
 object Shop {
     data class Cat(val key: String, val emoji: String, val name: String) {
@@ -17,8 +22,8 @@ object Shop {
 
     const val CART = "cart"
 
-    /** In the order of a walk through the supermarket. */
-    val cats = listOf(
+    /** The built-in departments, in the order of a walk through the supermarket. */
+    val defaults = listOf(
         Cat("veg", "🥬", "פירות וירקות"),
         Cat("bread", "🍞", "לחם ומאפים"),
         Cat("dairy", "🥛", "חלב וביצים"),
@@ -32,8 +37,58 @@ object Shop {
         Cat("other", "🛍️", "שונות"),
     )
     val cart = Cat(CART, "🛒", "בעגלה")
-    private val byKey = (cats + cart).associateBy { it.key }
-    fun cat(key: String): Cat = byKey[key] ?: cats.last()
+
+    /** Where anything without a department lands; it can be renamed but never removed. */
+    const val OTHER = "other"
+
+    /** The departments in use, in store order (Compose state: lists re-sort as it changes). */
+    var cats by mutableStateOf(defaults)
+        private set
+    private var byKey = cats.associateBy { it.key }
+
+    fun cat(key: String): Cat = if (key == CART) cart else byKey[key] ?: byKey[OTHER] ?: cats.last()
+    private fun active(key: String) = key in byKey
+
+    /** When the departments were last arranged (0 = never touched: the built-in ones). */
+    var deptsAt = 0L
+        private set
+
+    /** Sends an arrangement to the account (set by sync while signed in). */
+    var upload: ((json: String, at: Long) -> Unit)? = null
+
+    fun deptsJson(list: List<Cat> = cats): String =
+        JSONArray().apply { list.forEach { put(JSONObject().put("k", it.key).put("e", it.emoji).put("n", it.name)) } }.toString()
+
+    private fun parseDepts(json: String): List<Cat>? = runCatching {
+        val a = JSONArray(json)
+        List(a.length()) { i -> a.getJSONObject(i).let { Cat(it.getString("k"), it.optString("e"), it.getString("n")) } }
+            .filter { it.key.isNotEmpty() && it.key != CART && it.name.isNotBlank() }.distinctBy { it.key }
+    }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { l -> if (l.any { it.key == OTHER }) l else l + defaults.last() }
+
+    private fun use(list: List<Cat>, at: Long) {
+        cats = list
+        byKey = list.associateBy { it.key }
+        deptsAt = at
+        depts?.edit()?.putString("list", deptsJson(list))?.putLong("at", at)?.apply()
+    }
+
+    /** The user arranged the departments (this device): saved, and sent to the account. */
+    fun setDepts(list: List<Cat>) {
+        val l = list.filter { it.name.isNotBlank() }.distinctBy { it.key }.let { l -> if (l.any { it.key == OTHER }) l else l + defaults.last() }
+        if (l == cats) return
+        val at = maxOf(System.currentTimeMillis(), deptsAt + 1)
+        use(l, at)
+        upload?.invoke(deptsJson(l), at)
+    }
+
+    /** Another device's arrangement: newer than this one's wins. */
+    fun applyRemote(json: String?, at: Long) {
+        if (at <= deptsAt) return
+        use(parseDepts(json.orEmpty()) ?: return, at)
+    }
+
+    /** A key for a department the user adds. */
+    fun newKey(): String = "u" + java.lang.Long.toString(System.currentTimeMillis(), 36)
 
     // ------------------------------------------------------------------ line payload
 
@@ -118,9 +173,14 @@ object Shop {
     fun norm(s: String): String = s.lowercase().replace(niqqud, "").replace(junk, " ").replace(Regex("\\s+"), " ").trim()
 
     private var prefs: android.content.SharedPreferences? = null
+    private var depts: android.content.SharedPreferences? = null
     fun init(ctx: Context) {
         prefs = ctx.getSharedPreferences("shop", Context.MODE_PRIVATE)
         hist = ctx.getSharedPreferences("shop_hist", Context.MODE_PRIVATE)
+        depts = ctx.getSharedPreferences("shop_depts", Context.MODE_PRIVATE).also { p ->
+            val l = p.getString("list", null)?.let { parseDepts(it) }
+            if (l != null) { cats = l; byKey = l.associateBy { it.key }; deptsAt = p.getLong("at", 0L) }
+        }
     }
 
     /** Remembers that [text] belongs in [key] (on this device). */
@@ -131,11 +191,12 @@ object Shop {
 
     /** The item's category: chosen by hand ([x] `cat`), learned, or from the dictionary. */
     fun categoryOf(text: String, x: String): String {
-        get(x, "cat").takeIf { it.isNotEmpty() && it in byKey && it != CART }?.let { return it }
+        get(x, "cat").takeIf { active(it) }?.let { return it }
         val n = norm(text)
-        if (n.isEmpty()) return "other"
-        prefs?.getString(n, null)?.takeIf { it in byKey }?.let { return it }
-        return guess(n)
+        if (n.isEmpty()) return OTHER
+        prefs?.getString(n, null)?.takeIf { active(it) }?.let { return it }
+        // a built-in department the user removed: its items go to "other"
+        return guess(n).takeIf { active(it) } ?: OTHER
     }
 
     private val words: List<Pair<List<String>, String>> by lazy {

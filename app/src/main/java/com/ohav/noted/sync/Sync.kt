@@ -156,6 +156,16 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
             fs.collection("users").document(uid).collection(PLACE_REMINDERS)
                 .addSnapshotListener(MetadataChanges.INCLUDE) { s, e -> if (s != null) inbox.trySend('q' to s) else failed(e) },
         )
+        // the shopping departments: one small document, the newer arrangement wins
+        val shopDoc = fs.collection("users").document(uid).collection("prefs").document("shop")
+        com.ohav.noted.data.Shop.upload = { json, at -> shopDoc.set(mapOf("depts" to json, "at" to at)) }
+        val shopReg = shopDoc.addSnapshotListener { s, _ ->
+            if (s == null || s.metadata.hasPendingWrites() || s.metadata.isFromCache) return@addSnapshotListener
+            val shop = com.ohav.noted.data.Shop
+            val at = s.getLong("at") ?: 0L
+            if (at > shop.deptsAt) shop.applyRemote(s.getString("depts"), at)
+            else if (at < shop.deptsAt) shopDoc.set(mapOf("depts" to shop.deptsJson(), "at" to shop.deptsAt))
+        }
         launch { runCatching { Push.register(ctx, uid) } }
         // nothing is pushed before this device has seen the cloud once, so a second phone merges instead of duplicating
         val primed = MutableStateFlow(prefs.getBoolean("primed:$uid", false))
@@ -227,6 +237,8 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
             awaitCancellation()
         } finally {
             regs.forEach { it.remove() }
+            shopReg.remove()
+            com.ohav.noted.data.Shop.upload = null
             inbox.close()
         }
     }

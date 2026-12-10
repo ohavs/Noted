@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -80,6 +81,7 @@ import com.ohav.noted.design.ToastState
 import com.ohav.noted.design.press
 import com.ohav.noted.ui.home.TickBox
 import com.ohav.noted.ui.media.MediaImage
+import com.ohav.noted.ui.media.PicStack
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -142,13 +144,15 @@ internal fun ShopList(
         item("head") {
             Column {
                 head()
-                Progress(cart.size, items.size)
+                Progress(cart.size, items.size, onDepts = if (state.readOnly) null else ({ haptics.light(); deptsSheet(overlays, state, toasts) }))
             }
         }
         if (items.isEmpty()) item("empty") { Empty(state.readOnly) }
         for (k in Shop.cats) {
             val rows = groups[k.key] ?: continue
-            item("d:${k.key}") { Dept(k, rows.size, Modifier.animateItem()) }
+            item("d:${k.key}") {
+                Dept(k, rows.size, Modifier.animateItem()) { if (!state.readOnly) { haptics.medium(); deptsSheet(overlays, state, toasts) } }
+            }
             items(rows, key = { it.id }) { b ->
                 ItemRow(state, media, b, done(b), Modifier.animateItem(), onToggle = { toggle(b) }) { itemSheet(overlays, state, media, toasts, b.id) }
             }
@@ -168,18 +172,31 @@ internal fun ShopList(
     }
 }
 
-/** "4 מתוך 11 בעגלה" over a thin bar that fills as the cart does. */
+/** "4 מתוך 11 בעגלה" over a thin bar that fills as the cart does; at its end, the departments. */
 @Composable
-private fun Progress(inCart: Int, total: Int) {
+private fun Progress(inCart: Int, total: Int, onDepts: (() -> Unit)?) {
     val c = Noted.colors
     val t = Noted.type
-    if (total == 0) { Spacer(Modifier.height(12.dp)); return }
+    val depts: @Composable () -> Unit = {
+        if (onDepts != null) Row(
+            Modifier.press(scale = .92f, onClick = onDepts).padding(vertical = 6.dp, horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Ph.ListBullets, null, Modifier.size(15.dp), tint = c.noteInk2)
+            Spacer(Modifier.width(5.dp))
+            Text("מחלקות", style = t.meta, color = c.noteInk2)
+        }
+    }
+    if (total == 0) { Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End) { depts() }; return }
     val f by animateFloatAsState(inCart.toFloat() / total, Motion.glide(), label = "cartFill")
     Column(Modifier.padding(top = 10.dp, bottom = 6.dp)) {
-        Text(
-            if (inCart == total) "הכל בעגלה 🎉" else if (inCart == 0) "$total מוצרים ברשימה" else "$inCart מתוך $total בעגלה",
-            style = t.meta, color = c.noteInk2,
-        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (inCart == total) "הכל בעגלה 🎉" else if (inCart == 0) "$total מוצרים ברשימה" else "$inCart מתוך $total בעגלה",
+                style = t.meta, color = c.noteInk2, modifier = Modifier.weight(1f),
+            )
+            depts()
+        }
         Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(c.noteInk.copy(alpha = .1f))) {
             Box(Modifier.fillMaxWidth(f.coerceIn(0f, 1f)).height(4.dp).clip(RoundedCornerShape(2.dp)).background(c.noteInk.copy(alpha = .7f)))
         }
@@ -200,11 +217,17 @@ private fun Empty(readOnly: Boolean) {
     }
 }
 
+/** A department's heading; a long press arranges the departments. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Dept(k: Shop.Cat, count: Int, modifier: Modifier) {
+private fun Dept(k: Shop.Cat, count: Int, modifier: Modifier, onLong: () -> Unit) {
     val c = Noted.colors
     val t = Noted.type
-    Row(modifier.fillMaxWidth().padding(top = 20.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier.fillMaxWidth().padding(top = 20.dp, bottom = 2.dp)
+            .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onLongClick = onLong) {},
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(k.emoji, style = t.bodyStrong)
         Spacer(Modifier.width(8.dp))
         Text(k.name, style = t.section, color = c.noteInk2)
@@ -262,7 +285,7 @@ private fun ItemRow(
     val breathe = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
     val q = Shop.qty(b.extra)
-    val pic = MediaExtra.pics(b.extra).firstOrNull()
+    val pics = MediaExtra.pics(b.extra)
     Row(
         modifier.fillMaxWidth().heightIn(min = 52.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -298,14 +321,10 @@ private fun ItemRow(
             )
         }
         when {
-            pic != null -> MediaImage(
-                pic.f,
-                Modifier.padding(start = 8.dp).size(42.dp)
-                    .press(scale = .9f) { haptics.light(); media.viewer = b.id to 0 }
-                    .clip(Squircle(12.dp))
-                    .graphicsLayer { alpha = 1f - .4f * p },
-                maxPx = 200,
-            )
+            pics.isNotEmpty() -> PicStack(
+                pics, 42.dp, LocalPaper.current.takeOrElse { c.surface },
+                Modifier.padding(start = 8.dp).graphicsLayer { alpha = 1f - .4f * p },
+            ) { haptics.light(); media.viewer = b.id to 0 }
             !state.readOnly && !done -> Box(
                 Modifier.size(42.dp).press(scale = .88f) { haptics.light(); photoSheet(overlays, media, b) },
                 contentAlignment = Alignment.Center,
@@ -314,11 +333,11 @@ private fun ItemRow(
     }
 }
 
-/** Camera or gallery for item [b]'s photo. */
+/** Camera or gallery for item [b]'s photos (added to the ones it has). */
 private fun photoSheet(overlays: Overlays, media: MediaHost, b: EdBlock) {
     overlays.sheet.show("תמונה ל״${b.text.trim().take(24)}״") {
         Text(
-            "התמונה נשמרת קטנה ליד המוצר. נגיעה בה מגדילה אותה.",
+            "התמונות נשמרות קטנות ליד המוצר. נגיעה בהן מגדילה אותן, ומחליקים ביניהן.",
             style = Noted.type.sub, color = Noted.colors.ink2, modifier = Modifier.padding(bottom = 10.dp),
         )
         SheetRow(Ph.Camera, "צילום") { overlays.sheet.close(); media.linePic(b.id, camera = true) }
@@ -382,18 +401,51 @@ private fun itemSheet(overlays: Overlays, state: EditorState, media: MediaHost, 
                     Text(k.name, style = t.label, color = if (on) c.accent else c.ink2, maxLines = 1)
                 }
             }
+            // the departments themselves: arranged once for every shopping list
+            Row(
+                Modifier.height(40.dp).press(scale = .92f) {
+                    haptics.light(); save(); overlays.sheet.close()
+                    scope.launch { delay(180); deptsSheet(overlays, state, toasts) }
+                }.clip(Shapes.sm).border(1.dp, c.ink3.copy(alpha = .35f), Shapes.sm).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Ph.PencilSimple, null, Modifier.size(15.dp), tint = c.ink2)
+                Spacer(Modifier.width(6.dp))
+                Text("עריכת מחלקות", style = t.label, color = c.ink2, maxLines = 1)
+            }
         }
-        // photo
-        Text("תמונה", style = t.section, color = c.ink3, modifier = Modifier.padding(top = 18.dp, bottom = 4.dp))
-        val pic = MediaExtra.pics(b.extra).firstOrNull()
-        if (pic != null) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
-                MediaImage(
-                    pic.f, Modifier.size(64.dp).press(scale = .92f) { overlays.sheet.close(); media.viewer = id to 0 }.clip(Squircle(16.dp)), maxPx = 256,
-                )
-                Spacer(Modifier.width(14.dp))
-                Text("החלפה", style = t.label, color = c.accent, modifier = Modifier.press(scale = .92f) { save(); overlays.sheet.close(); scope.launch { delay(180); photoSheet(overlays, media, b) } }.padding(8.dp))
-                Text("הסרה", style = t.label, color = c.danger, modifier = Modifier.press(scale = .92f) { state.clearLinePic(id); haptics.light() }.padding(8.dp))
+        // photos: each one to open or take off, and a tile for more
+        val pics = MediaExtra.pics(state.blocks.firstOrNull { it.id == id }?.extra.orEmpty())
+        Text(if (pics.size > 1) "תמונות · ${pics.size}" else "תמונה", style = t.section, color = c.ink3, modifier = Modifier.padding(top = 18.dp, bottom = 4.dp))
+        if (pics.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                pics.forEachIndexed { i, pic ->
+                    Box(Modifier.size(72.dp)) {
+                        MediaImage(
+                            pic.f, Modifier.size(64.dp).align(Alignment.BottomStart)
+                                .press(scale = .92f) { save(); overlays.sheet.close(); media.viewer = id to i }.clip(Squircle(16.dp)),
+                            maxPx = 256,
+                        )
+                        Box(
+                            Modifier.align(Alignment.TopEnd).size(24.dp).press(scale = .85f) {
+                                haptics.light()
+                                state.removePic(id, i)
+                                toasts.show("התמונה הוסרה", Ph.Trash, action = "ביטול", millis = 4000) { state.undo() }
+                            }.clip(androidx.compose.foundation.shape.CircleShape).background(c.inverse),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Ph.X, "הסרת התמונה", Modifier.size(11.dp), tint = c.inverseInk) }
+                    }
+                }
+                if (pics.size < MAX_LINE_PICS) Box(
+                    Modifier.padding(top = 8.dp).size(64.dp).press(scale = .9f) {
+                        haptics.light(); save(); overlays.sheet.close()
+                        scope.launch { delay(180); photoSheet(overlays, media, b) }
+                    }.clip(Squircle(16.dp)).border(1.5.dp, c.ink3.copy(alpha = .4f), Squircle(16.dp)),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Ph.Plus, "עוד תמונה", Modifier.size(20.dp), tint = c.ink2) }
             }
         } else {
             SheetRow(Ph.Camera, "צילום") { save(); overlays.sheet.close(); media.linePic(id, camera = true) }
