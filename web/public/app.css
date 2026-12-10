@@ -258,12 +258,16 @@ mark[data-h="Red"] { background: #FF8A7A66; } mark[data-h="Orange"] { background
 .days { display: flex; gap: 6px; overflow-x: auto; padding: 4px 2px 8px; scroll-snap-type: x proximity; scrollbar-width: none; }
 .day { flex: none; width: 58px; height: 74px; border-radius: 18px; display: grid; place-content: center; text-align: center; gap: 0; background: var(--bg); scroll-snap-align: center; position: relative; transition: background var(--dur-glide) var(--ease-glide), color var(--dur-glide); }
 .day small { font-size: 12px; color: var(--ink-3); } .day b { font-size: 22px; font-family: var(--font-display); line-height: 1.1; }
-.day i { position: absolute; top: -2px; inset-inline: 0; font-style: normal; font-size: 10px; color: var(--accent); font-weight: 700; }
-.day.on { background: var(--inverse); color: var(--inverse-ink); } .day.on small { color: var(--inverse-ink-2); }
+.days .day { padding-top: 13px; }
+.day i { position: absolute; top: 7px; inset-inline: 0; line-height: 1; font-style: normal; font-size: 10px; color: var(--accent); font-weight: 700; }
+.day.on { background: var(--inverse); color: var(--inverse-ink); } .day.on small, .day.on i { color: var(--inverse-ink-2); }
 .clock { display: flex; align-items: center; justify-content: center; gap: 8px; direction: ltr; }
 .wheel { display: grid; justify-items: center; touch-action: none; cursor: ns-resize; user-select: none; border-radius: 22px; padding: 2px 10px; outline: none; }
-.wheel:focus-visible { box-shadow: 0 0 0 2.5px var(--accent); }
-.wheel-val { font-family: var(--font-display); font-weight: var(--display-weight); font-size: calc(68px * var(--display-scale)); line-height: 1; font-variant-numeric: tabular-nums; }
+.wheel-val:hover { background: var(--bg); }
+.wheel-val:focus { background: var(--bg); box-shadow: 0 0 0 2.5px var(--accent); }
+.wheel-val::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.wheel-val { width: 1.25em; padding: 0; border: 0; border-radius: 14px; background: none; color: inherit; text-align: center; caret-color: var(--accent); cursor: text; outline: none; transition: background var(--dur-glide) var(--ease-glide);
+  font-family: var(--font-display); font-weight: var(--display-weight); font-size: calc(68px * var(--display-scale)); line-height: 1; font-variant-numeric: tabular-nums; }
 .wheel-btn { width: 44px; height: 30px; border-radius: 12px; color: var(--ink-3); font-size: 20px; display: grid; place-items: center; }
 .wheel-btn:hover { color: var(--ink); background: var(--bg); }
 .clock-colon { font-family: var(--font-display); font-size: 56px; color: var(--ink-3); padding-bottom: 8px; }

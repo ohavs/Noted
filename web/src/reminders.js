@@ -80,25 +80,55 @@ export function openReminder(noteId, blockId = '', line = '') {
   }
 
   function clock() {
-    const unit = (val, max, stepv, set, label) => {
-      const el = h('div.wheel', { tabindex: 0, 'aria-label': label },
-        h('button.wheel-btn.press', { 'aria-label': 'למעלה', on: { click: () => set((val + stepv) % max) } }, icon('caret-up')),
-        h('span.wheel-val', String(val).padStart(2, '0')),
-        h('button.wheel-btn.press', { 'aria-label': 'למטה', on: { click: () => set((val - stepv + max) % max) } }, icon('caret-down')));
-      el.addEventListener('wheel', (e) => { e.preventDefault(); set((val + (e.deltaY < 0 ? stepv : -stepv) + max) % max); }, { passive: false });
-      el.addEventListener('keydown', (e) => { if (e.key === 'ArrowUp') { e.preventDefault(); set((val + stepv) % max); } if (e.key === 'ArrowDown') { e.preventDefault(); set((val - stepv + max) % max); } });
-      // drag up/down: one step per 14px, a tick each
-      let y0 = null, v0 = 0;
-      el.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) return; y0 = e.clientY; v0 = val; el.setPointerCapture(e.pointerId); });
-      el.addEventListener('pointermove', (e) => { if (y0 == null) return; const k = Math.round((y0 - e.clientY) / 14); const nv = ((v0 + k * stepv) % max + max) % max; if (nv !== val) set(nv, true); });
-      el.addEventListener('pointerup', () => { y0 = null; });
+    // ▲▼ / wheel / drag move by [stepv] (minutes snap to the next multiple of 5); the number itself
+    // is a field — click and type any value, Enter or leaving it sets it
+    const unit = (val, max, stepv, set, label, next) => {
+      const by = (d) => (d > 0 ? Math.floor(val / stepv) * stepv + stepv : Math.ceil(val / stepv) * stepv - stepv + max) % max;
+      const two = (v) => String(v).padStart(2, '0');
+      const field = h('input.wheel-val', { value: two(val), inputmode: 'numeric', maxlength: 2, 'aria-label': label, autocomplete: 'off', spellcheck: 'false' });
+      const commit = () => {
+        const v = parseInt(field.value, 10);
+        if (Number.isNaN(v) || v >= max) { field.value = two(val); if (field.value !== '') haptic('reject'); return; }
+        field.value = two(v);
+        if (v !== val) set(v);
+      };
+      field.addEventListener('focus', () => field.select());
+      field.addEventListener('input', () => {
+        field.value = field.value.replace(/\D/g, '').slice(0, 2);
+        const v = parseInt(field.value, 10);
+        if (field.value.length === 2 && v < max) { val = v; set(v, true); if (next) { const n = next(); n.focus(); } else field.select(); }
+      });
+      field.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); commit(); field.blur(); }
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); val = (val + (e.key === 'ArrowUp' ? 1 : -1) + max) % max; set(val, true); field.value = two(val); field.select(); }
+      });
+      field.addEventListener('blur', commit);
+      // ▲▼ while typing: step from what's typed, without the field losing focus first
+      const keep = (e) => e.preventDefault();
+      const step = (d) => { const t = parseInt(field.value, 10); if (!Number.isNaN(t) && t < max) val = t; set(by(d)); };
+      const el = h('div.wheel', { 'aria-label': label },
+        h('button.wheel-btn.press', { 'aria-label': 'למעלה', tabindex: -1, on: { pointerdown: keep, click: () => step(1) } }, icon('caret-up')),
+        field,
+        h('button.wheel-btn.press', { 'aria-label': 'למטה', tabindex: -1, on: { pointerdown: keep, click: () => step(-1) } }, icon('caret-down')));
+      el.addEventListener('wheel', (e) => { e.preventDefault(); set(by(e.deltaY < 0 ? 1 : -1)); }, { passive: false });
+      // drag up/down: one step per 14px, a tick each; a press that doesn't move = typing
+      let y0 = null, v0 = 0, moved = false;
+      el.addEventListener('pointerdown', (e) => { if (e.target.closest('button') || e.button) return; y0 = e.clientY; v0 = val; moved = false; });
+      el.addEventListener('pointermove', (e) => {
+        if (y0 == null) return;
+        if (!moved && Math.abs(e.clientY - y0) < 5) return;
+        if (!moved) { moved = true; el.setPointerCapture(e.pointerId); field.blur(); }
+        const k = Math.round((y0 - e.clientY) / 14); const nv = ((v0 + k * stepv) % max + max) % max;
+        if (nv !== val) { val = nv; field.value = two(nv); set(nv, true); }
+      });
+      el.addEventListener('pointerup', (e) => { if (moved) e.preventDefault(); y0 = null; });
+      el.addEventListener('click', (e) => { if (moved) { e.preventDefault(); moved = false; } }, true);
       return el;
     };
-    return h('div.clock',
-      unit(st.at.getHours(), 24, 1, (v, drag) => { st.at = new Date(st.at); st.at.setHours(v); haptic('tick'); draw(drag); }, 'שעה'),
-      h('span.clock-colon', ':'),
-      unit(st.at.getMinutes(), 60, 5, (v, drag) => { st.at = new Date(st.at); st.at.setMinutes(v); haptic('tick'); draw(drag); }, 'דקות'),
-    );
+    let mins;
+    const hours = unit(st.at.getHours(), 24, 1, (v, live) => { st.at = new Date(st.at); st.at.setHours(v); haptic('tick'); draw(live); }, 'שעה', () => $('input', mins));
+    mins = unit(st.at.getMinutes(), 60, 5, (v, live) => { st.at = new Date(st.at); st.at.setMinutes(v); haptic('tick'); draw(live); }, 'דקות');
+    return h('div.clock', hours, h('span.clock-colon', ':'), mins);
   }
 
   function repeatRow() {
@@ -119,7 +149,9 @@ export function openReminder(noteId, blockId = '', line = '') {
   function stickyRow() {
     return h(`button.sticky-row.press${st.sticky ? '.on' : ''}`, { 'data-scale': '.98', on: { click: () => { st.sticky = !st.sticky; haptic('tick'); draw(); } } },
       icon(st.sticky ? 'notification' : 'notification', st.sticky),
-      h('span.sr-txt', h('b', 'להשאיר בהתראות'), h('small', 'בטלפון: אחרי שהיא מצלצלת — נשארת עד שמסירים')),
+      P.desktop
+        ? h('span.sr-txt', h('b', 'להשאיר על המסך'), h('small', 'אחרי שהיא מצלצלת — החלון נשאר בפינה עד "בוצע" (ובטלפון — בהתראות)'))
+        : h('span.sr-txt', h('b', 'להשאיר בהתראות'), h('small', 'אחרי שהיא מצלצלת — נשארת עד שמסירים, גם בטלפון')),
       h(`span.switch${st.sticky ? '.on' : ''}`, h('i')));
   }
 
@@ -137,13 +169,13 @@ export function openReminder(noteId, blockId = '', line = '') {
 
   function draw(fromDrag = false) {
     const past = st.at <= new Date();
-    if (fromDrag) { // keep the wheels under the finger, just refresh the text
-      $$('.wheel-val', body)[0].textContent = String(st.at.getHours()).padStart(2, '0');
-      $$('.wheel-val', body)[1].textContent = String(st.at.getMinutes()).padStart(2, '0');
+    if (fromDrag) { // keep the wheels (and the field being typed in) as they are, just refresh the text
       $('.set-btn', body).textContent = `קביעת תזכורת · ${fmtShort(st.at)}`;
+      $('.set-btn', body).classList.toggle('off', past);
+      $('.picker-sum', body).textContent = past ? 'הזמן הזה כבר עבר' : `${untilText(st.at)}${repeatText(st.rep) ? ' · ' + repeatText(st.rep) : ''}`;
       return;
     }
-    body.replaceChildren(
+    body.replaceChildren(...[
       h('p.picker-for', icon('note-pencil'), head),
       quick(), days(), clock(), repeatRow(), stickyRow(), dropRow(),
       h('p.picker-sum', past ? 'הזמן הזה כבר עבר' : `${untilText(st.at)}${repeatText(st.rep) ? ' · ' + repeatText(st.rep) : ''}`),
@@ -159,7 +191,7 @@ export function openReminder(noteId, blockId = '', line = '') {
         s.close(); await removeReminder(id);
         toast('התזכורת הוסרה', { icon: 'bell-slash', action: 'ביטול', onAction: () => patchReminder(ex, { deleted: false }) });
       } } }, icon('bell-slash'), 'הסרת התזכורת') : null,
-    );
+    ].filter(Boolean)); // replaceChildren would print a null as the word "null"
     const on = $('.day.on', body); if (on) on.scrollIntoView({ inline: 'center', block: 'nearest' });
   }
   draw();
