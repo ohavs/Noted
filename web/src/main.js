@@ -164,11 +164,14 @@ async function newNote() {
 // ------------------------------------------------------------------ data views
 const live = () => [...S.notes.values()].filter((n) => !n.trashedAt && !n.archived);
 const kids = (id) => S.cats.filter((c) => c.parent === id).map((c) => c.id);
+/** Shared with anyone, in a shared folder, or started in the shared tab (no category): the app's shared tab. */
+const isShared = (n) => n.shared || !!n.folder || !n.categoryId;
 function inView(n) {
   const v = ui.view;
   if (v.startsWith('cat:')) { const id = v.slice(4); return n.categoryId === id || kids(id).includes(n.categoryId); }
-  if (v === 'shared') return n.shared;
-  return true;
+  if (v === 'shared') return isShared(n);
+  // "all notes" leaves the shared ones to their own view, like the app
+  return !isShared(n);
 }
 const byOrder = (a, b) => (b.pinned - a.pinned) || (a.position - b.position);
 function matches(n, q) {
@@ -193,13 +196,13 @@ function renderNav() {
   const tops = S.cats.filter((c) => !c.parent);
   const remCount = [...S.reminders.values()].filter((r) => !r.fired || r.snoozeAt).length;
   nav.replaceChildren(
-    item('all', 'notepad', 'כל הפתקים', live().length),
+    item('all', 'notepad', 'כל הפתקים', live().filter((n) => !isShared(n)).length),
     h('div.nav-sec', 'קטגוריות', h('button.icon-btn.sm.press', { 'aria-label': 'קטגוריה חדשה', on: { click: newCategory } }, icon('plus'))),
     ...tops.flatMap((c) => [item('cat:' + c.id, CAT_ICONS[c.icon] || 'folder-simple', c.name, count(c.id)),
       ...S.cats.filter((k) => k.parent === c.id).map((k) => item('cat:' + k.id, CAT_ICONS[k.icon] || 'folder-simple', k.name, count(k.id), true))]),
     h('div.nav-sec', 'עוד'),
     item('reminders', 'bell-ringing', 'תזכורות', remCount),
-    item('shared', 'users-three', 'משותף', live().filter((n) => n.shared).length),
+    item('shared', 'users-three', 'משותף', live().filter(isShared).length),
     item('screens', 'television-simple', 'מסך תצוגה', S.screens.length),
     item('archive', 'archive', 'ארכיון', null),
     item('trash', 'trash', 'סל מחזור', null),
@@ -227,7 +230,8 @@ function renderView() {
   let list;
   if (v === 'archive') list = [...S.notes.values()].filter((n) => n.archived && !n.trashedAt).sort((a, b) => b.updatedAt - a.updatedAt);
   else if (v === 'trash') list = [...S.notes.values()].filter((n) => n.trashedAt).sort((a, b) => b.trashedAt - a.trashedAt);
-  else list = live().filter(inView).sort(byOrder);
+  // a search from "all notes" finds shared notes too
+  else list = live().filter((n) => (v === 'all' && ui.query.trim()) || inView(n)).sort(byOrder);
   list = list.filter((n) => matches(n, ui.query));
   if (!list.length) return view.replaceChildren(empty(v));
   const pinned = v === 'all' || v.startsWith('cat:') ? list.filter((n) => n.pinned) : [];

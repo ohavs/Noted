@@ -26,6 +26,7 @@ import com.ohav.noted.data.Privacy
 import com.ohav.noted.data.ReminderEntity
 import com.ohav.noted.data.Voice
 import com.ohav.noted.data.shareInfo
+import com.ohav.noted.data.inShared
 import com.ohav.noted.design.NoteColor
 import com.ohav.noted.settings.AppSettings
 import kotlinx.coroutines.FlowPreview
@@ -97,6 +98,7 @@ class WearLink(private val app: NotedApp) {
             .put("accent", s.accent.name)
             .put("cats", JSONArray().apply { cats.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("icon", it.icon).put("parent", it.parent)) } })
         val arr = JSONArray()
+        val tree = com.ohav.noted.data.CatTree(cats)
         notes.take(MAX_NOTES).forEach { n ->
             val f = flags[n.id] ?: 0
             val locked = f and Privacy.LOCK != 0
@@ -104,6 +106,8 @@ class WearLink(private val app: NotedApp) {
                 .put("id", n.id).put("t", n.title).put("c", n.color).put("cat", n.categoryId)
                 .put("pin", n.pinned).put("fav", n.favorite).put("at", n.updatedAt)
                 .put("ro", n.shareInfo.readOnly)
+            // the watch keeps shared notes out of "everything" and gathers them under "משותף"
+            if (n.inShared(tree)) j.put("sh", true)
             if (locked) j.put("lock", true)
             else {
                 if (f and Privacy.BLUR_TITLE != 0) j.put("bt", true)

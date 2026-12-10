@@ -658,10 +658,10 @@ fun CatsScreen() {
         item { BasicText("קטגוריות", style = display(26.sp)) }
         item { BasicText("מה יופיע בשעון וב-Tile", Modifier.padding(bottom = 4.dp), style = body(11.sp, C.ink3, 500, TextAlign.Center)) }
         item {
-            PickRow("הכל", "${st.notes.size} פתקים", live.isEmpty(), accent, onAccent) { h.tick(); ctx.store.setCats(emptySet()) }
+            PickRow("הכל", "${st.own.size} פתקים", live.isEmpty(), accent, onAccent) { h.tick(); ctx.store.setCats(emptySet()) }
         }
-        items(st.tops, key = { it.id }) { c ->
-            val count = st.notes.count { st.top(it.cat) == c.id }
+        items(st.choices, key = { it.id }) { c ->
+            val count = st.notes.count { st.inTop(it, c.id) }
             PickRow(c.name, "$count פתקים", c.id in live, accent, onAccent) {
                 h.tick()
                 ctx.store.setCats(if (c.id in live) live - c.id else live + c.id)
@@ -687,7 +687,7 @@ fun TileScreen(a: Actions) {
         item { PickRow("כל הפתקים", "הנעוצים ראשונים", view.tile == WView.TILE_PINNED, accent, onAccent) { pick(WView.TILE_PINNED) } }
         item { PickRow("אחרונים", "מה שהשתנה לאחרונה", view.tile == WView.TILE_RECENT, accent, onAccent) { pick(WView.TILE_RECENT) } }
         item { PickRow("תזכורות קרובות", "מה ומתי", view.tile == WView.TILE_REMS, accent, onAccent) { pick(WView.TILE_REMS) } }
-        val cats = view.live(st).let { l -> if (l.isEmpty()) st.tops else st.tops.filter { it.id in l } }
+        val cats = view.live(st).let { l -> if (l.isEmpty()) st.choices else st.choices.filter { it.id in l } }
         if (cats.isNotEmpty()) item { Section("קטגוריה אחת") }
         items(cats, key = { "c:" + it.id }) { c ->
             PickRow(c.name, null, view.tile == "cat:" + c.id, accent, onAccent) { pick("cat:" + c.id) }

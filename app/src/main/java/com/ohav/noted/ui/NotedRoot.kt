@@ -239,6 +239,7 @@ private fun MainScreen(app: NotedApp, toasts: ToastState, openNote: MutableState
     // Open a note from a notification (from its card when home shows it, else mid-screen) or the
     // widget's + (a fresh note). Collected, not keyed on the value: clearing it must not cancel the
     // open halfway through the database work — that left a new note created but never shown.
+    val overlays = LocalOverlays.current
     LaunchedEffect(Unit) {
         snapshotFlow { openNote.value }.filterNotNull().collect { id ->
             openNote.value = null
@@ -247,6 +248,18 @@ private fun MainScreen(app: NotedApp, toasts: ToastState, openNote: MutableState
                 val spec = id.removePrefix(com.ohav.noted.MainActivity.NEW_PREFIX)
                 val mode = spec.substringBefore(':')
                 val want = spec.substringAfter(':', "")
+                if (want == com.ohav.noted.data.SHARED_VIEW) {
+                    // the widget on "משותף": a new shared note, living in the shared tab until it's placed
+                    tab = Tab.Shared
+                    sharedSeen = true
+                    val n = app.notes.create("", com.ohav.noted.design.NoteColor.entries[((System.currentTimeMillis() / 1000) % 8).toInt()])
+                    freeEditor()
+                    chrome.editor.open(n, midRect(), fresh = true, start = mode)
+                    toasts.show("כשהפתק מוכן — מזמינים אליו", Ph.UsersThree, action = "הזמנה", millis = 6000) {
+                        com.ohav.noted.ui.share.openShareSheet(app, overlays, toasts, app.scope, n.id)
+                    }
+                    return@collect
+                }
                 val known = want.isNotEmpty() && app.notes.categoriesNow().any { it.id == want }
                 val cat = (if (known) want else app.notes.categoriesDefault()) ?: return@collect
                 tab = Tab.Home
@@ -264,7 +277,6 @@ private fun MainScreen(app: NotedApp, toasts: ToastState, openNote: MutableState
             chrome.editor.open(n, chrome.editor.cardRect?.invoke(id) ?: midRect())
         }
     }
-    val overlays = LocalOverlays.current
     // an invite link was opened: join, then the note opens from the shared tab
     LaunchedEffect(Unit) {
         snapshotFlow { invite.value }.filterNotNull().collect { token ->

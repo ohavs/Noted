@@ -85,7 +85,9 @@ import com.ohav.noted.data.MediaExtra
 import com.ohav.noted.data.CatTree
 import com.ohav.noted.data.CategoryEntity
 import com.ohav.noted.data.NoteEntity
+import com.ohav.noted.data.SHARED_VIEW
 import com.ohav.noted.data.Share
+import com.ohav.noted.data.inShared
 import com.ohav.noted.data.Ticked
 import com.ohav.noted.design.NotedFonts
 import com.ohav.noted.design.NoteColor
@@ -170,6 +172,9 @@ internal const val MAX_ROWS = 5
 private const val ALL = "all"
 private const val ALL_NAME = "כל הפתקים"
 
+/** Everything shared, as in the app's shared tab; + there starts a new shared note. */
+private const val SHARED_NAME = "משותף"
+
 /*
  * RTL, whatever the device language. RemoteViews lay out by the launcher's (= the device's) direction,
  * and wrapping rows in an RTL frame nested RemoteViews too deep: the list items silently vanished.
@@ -232,12 +237,15 @@ private fun Main(notes: List<NoteEntity>, cats: List<CategoryEntity>, settings: 
     val context = LocalContext.current
     val c = remember(settings.theme, settings.accent) { WColors(settings) }
     val tree = remember(cats) { CatTree(cats) }
-    // "all notes" first, like home; a note shared with me shows only once I've placed it in a category
-    val tops = remember(tree) { listOf(CategoryEntity(ALL, ALL_NAME, -1)) + tree.tops }
+    // "all notes" first, like home (shared notes stay out of it), then everything shared, then the categories
+    val anyShared = notes.any { it.inShared(tree) }
+    val tops = remember(tree, anyShared, chosen) {
+        listOf(CategoryEntity(ALL, ALL_NAME, -1)) +
+            (if (anyShared || chosen == SHARED_VIEW) listOf(CategoryEntity(SHARED_VIEW, SHARED_NAME, -1)) else emptyList()) + tree.tops
+    }
     val cat = tops.firstOrNull { it.id == chosen } ?: tops.first()
     val all = cat.id == ALL
-    val family = remember(tree, cat.id) { if (all) emptySet() else tree.family(cat.id) }
-    val shown = notes.filter { if (all) it.categoryId.isNotEmpty() else it.categoryId in family }
+    val shown = notes.filter { inView(it, cat.id, tree) }
     val canPick = tops.size > 1
     val menu = open && canPick
 
@@ -285,6 +293,7 @@ private fun Main(notes: List<NoteEntity>, cats: List<CategoryEntity>, settings: 
 
         when {
             menu -> Menu(tops, notes, tree, cat.id, c, context)
+            shown.isEmpty() && cat.id == SHARED_VIEW -> Empty(c, context, SHARED_VIEW, "אין עדיין פתקים משותפים", "נגיעה — פתק משותף חדש")
             shown.isEmpty() -> Empty(c, context, cat.id.takeUnless { all })
             // every blank spot is its own tap target (a list swallows taps on its empty part, and a
             // parent's tap doesn't reach through it): the gap under each card, a tail under the last
@@ -305,18 +314,20 @@ private fun Main(notes: List<NoteEntity>, cats: List<CategoryEntity>, settings: 
     }
 }
 
+/** Whether [n] shows under [view]: "all notes" (my own, unshared), everything shared, or a category's family. */
+private fun inView(n: NoteEntity, view: String, tree: CatTree): Boolean = when (view) {
+    ALL -> !n.inShared(tree)
+    SHARED_VIEW -> n.inShared(tree)
+    else -> n.categoryId in tree.family(view)
+}
+
 /**
  * The category dropdown, in place of the stack: a sheet of names in the display face, the open one
  * on a soft accent wash with a tick, each with its note count. A row picks it and folds the list.
  */
 @Composable
 private fun Menu(tops: List<CategoryEntity>, notes: List<NoteEntity>, tree: CatTree, current: String?, c: WColors, context: Context) {
-    val counts = remember(notes, tops) {
-        tops.associate { t ->
-            if (t.id == ALL) t.id to notes.count { it.categoryId.isNotEmpty() }
-            else tree.family(t.id).let { f -> t.id to notes.count { it.categoryId in f } }
-        }
-    }
+    val counts = remember(notes, tops) { tops.associate { t -> t.id to notes.count { inView(it, t.id, tree) } } }
     Box(GlanceModifier.fillMaxSize().padding(bottom = 12.dp)) {
         LazyColumn(GlanceModifier.fillMaxSize().cornerRadius(22.dp).background(c.surface.p).padding(6.dp)) {
             items(tops, itemId = { it.id.hashCode().toLong() }) { t ->
@@ -353,7 +364,7 @@ private fun Menu(tops: List<CategoryEntity>, notes: List<NoteEntity>, tree: CatT
 }
 
 @Composable
-private fun Empty(c: WColors, context: Context, cat: String?) {
+private fun Empty(c: WColors, context: Context, cat: String?, title: String = "הערימה ריקה", sub: String = "נגיעה כאן — והפתק הראשון נפתח") {
     Column(
         GlanceModifier.fillMaxSize().padding(bottom = 16.dp).clickable(actionStartActivity(newNoteIntent(context, cat))),
         verticalAlignment = Alignment.CenterVertically,
@@ -363,9 +374,9 @@ private fun Empty(c: WColors, context: Context, cat: String?) {
             Image(ImageProvider(R.drawable.wg_note_pencil), null, GlanceModifier.size(26.dp), colorFilter = ColorFilter.tint(c.ink2.p))
         }
         Spacer(GlanceModifier.height(10.dp))
-        RText("הערימה ריקה", c.ink, 16f, GlanceModifier.fillMaxWidth(), weight = W.Bold, center = true)
+        RText(title, c.ink, 16f, GlanceModifier.fillMaxWidth(), weight = W.Bold, center = true)
         Spacer(GlanceModifier.height(2.dp))
-        RText("נגיעה כאן — והפתק הראשון נפתח", c.ink2, 13f, GlanceModifier.fillMaxWidth(), center = true)
+        RText(sub, c.ink2, 13f, GlanceModifier.fillMaxWidth(), center = true)
     }
 }
 

@@ -1,6 +1,7 @@
 package com.ohav.noted.ui.home
 
 import com.ohav.noted.data.shareInfo
+import com.ohav.noted.data.inShared
 import com.ohav.noted.data.foreign
 
 import androidx.activity.compose.BackHandler
@@ -179,9 +180,8 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
                 // a locked note is found by its title only
                 else notes.filter { n -> n.title.contains(q, true) || !privacy.locked(n.id) && Blocks.parse(n.blocks).any { it.text.contains(q, true) } }
             }
-            // a shared folder's notes stay in its own tab, out of "all notes"
-            shownCat == "all" -> tree.tops.filter { it.share.isNotEmpty() || it.foreign }.flatMap { tree.family(it.id) }.toSet()
-                .let { sharedIds -> if (sharedIds.isEmpty()) notes else notes.filter { it.categoryId !in sharedIds } }
+            // shared notes (and a shared folder's) live in the shared tab and their own category, not in "all notes"
+            shownCat == "all" -> notes.filterNot { it.inShared(tree) }
             else -> tree.family(shownCat).let { fam -> notes.filter { it.categoryId in fam } }
         }
     }

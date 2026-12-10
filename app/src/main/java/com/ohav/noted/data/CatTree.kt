@@ -29,6 +29,9 @@ class CatTree(all: List<CategoryEntity>) {
     /** The ids whose notes show under [id]: itself, plus its children when it's a top. */
     fun family(id: String): Set<String> = buildSet { add(id); children[id]?.forEach { add(it.id) } }
 
+    /** Every category inside a shared folder (mine shared out, or someone else's). */
+    val sharedIds: Set<String> = tops.filter { it.share.isNotEmpty() }.flatMapTo(HashSet()) { family(it.id) }
+
     companion object {
         /**
          * Where a row dragged in the categories list lands. [order] = visual order after the drag

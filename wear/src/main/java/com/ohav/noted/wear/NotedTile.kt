@@ -80,7 +80,7 @@ class NotedTile : TileService() {
             }
             else -> {
                 val (title, list) = when {
-                    cat != null -> cat.name to s.notes.filter { s.top(it.cat) == cat.id }.sortedWith(compareByDescending<Note> { it.pinned }.thenByDescending { it.at })
+                    cat != null -> cat.name to s.notes.filter { s.inTop(it, cat.id) }.sortedWith(compareByDescending<Note> { it.pinned }.thenByDescending { it.at })
                     v.tile == WView.TILE_RECENT -> "אחרונים" to v.notes(s).sortedByDescending { it.at }
                     else -> "פתקים" to v.notes(s).sortedWith(compareByDescending<Note> { it.pinned }.thenByDescending { it.at })
                 }

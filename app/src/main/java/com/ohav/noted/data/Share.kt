@@ -78,6 +78,16 @@ data class Share(
 
 val NoteEntity.shareInfo: Share get() = Share.parse(share)
 
+/**
+ * Belongs to the shared tab (and stays out of "all notes"): someone else is on it, it sits in a
+ * shared folder, or it was started in the shared tab (no home category).
+ */
+fun NoteEntity.inShared(tree: CatTree): Boolean =
+    categoryId.isEmpty() || categoryId in tree.sharedIds || share.isNotEmpty() && shareInfo.let { it.shared || it.withMe || it.folder.isNotEmpty() }
+
+/** The widget's / watch's view of everything shared (not a category id: those are UUIDs). */
+const val SHARED_VIEW = "@shared"
+
 /** A shared folder's members (for a category; [Share.None] when it isn't shared). */
 val CategoryEntity.shareInfo: Share get() = Share.parse(share)
 

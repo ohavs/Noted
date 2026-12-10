@@ -51,6 +51,8 @@ data class Note(
     val id: String, val title: String, val color: String, val cat: String,
     val pinned: Boolean, val favorite: Boolean, val at: Long, val readOnly: Boolean,
     val locked: Boolean, val blurTitle: Boolean, val blurBody: Boolean, val lines: List<Line>,
+    /** Shared (with anyone, in a shared folder): out of "everything", under [WState.SHARED]. */
+    val shared: Boolean = false,
 ) {
     val checks get() = lines.filter { it.isCheck }
     val progress: Pair<Int, Int> get() = checks.let { c -> c.count { it.done } to c.size }
@@ -77,9 +79,22 @@ data class WState(
     val accent: String, val cats: List<Cat>, val notes: List<Note>, val rems: List<Rem>, val at: Long,
     val places: List<PlaceRem> = emptyList(),
 ) {
+    companion object {
+        const val SHARED = "@shared"
+    }
+
     fun note(id: String) = notes.firstOrNull { it.id == id }
-    fun cat(id: String) = cats.firstOrNull { it.id == id }
+    fun cat(id: String) = if (id == SHARED) Cat(SHARED, "משותף", "", "") else cats.firstOrNull { it.id == id }
     val tops get() = cats.filter { it.parent.isEmpty() || cat(it.parent) == null }
+
+    /** Whether [n] belongs to the top-level choice [id] ([SHARED] = everything shared). */
+    fun inTop(n: Note, id: String): Boolean = if (id == SHARED) n.shared else top(n.cat) == id
+
+    /** Notes with no choice made: everything but the shared ones, like the phone's "all notes". */
+    val own get() = notes.filterNot { it.shared }
+
+    /** "משותף" as a choice next to the categories, when something is shared. */
+    val choices: List<Cat> get() = if (notes.any { it.shared }) listOf(Cat(SHARED, "משותף", "", "")) + tops else tops
 
     /** The top-level category [id] sits under (itself for a top one). */
     fun top(id: String): String {
@@ -96,8 +111,10 @@ data class WState(
 data class WView(val cats: Set<String> = emptySet(), val tile: String = TILE_PINNED) {
     /** Chosen categories that still exist; none left = everything. */
     fun live(s: WState): Set<String> = cats.filterTo(HashSet()) { s.cat(it) != null }
-    fun shows(s: WState, n: Note): Boolean = live(s).let { it.isEmpty() || s.top(n.cat) in it }
-    fun notes(s: WState): List<Note> = live(s).let { l -> if (l.isEmpty()) s.notes else s.notes.filter { s.top(it.cat) in l } }
+    /** In a chosen category (or nothing chosen) — reminders follow this, shared notes' too. */
+    fun shows(s: WState, n: Note): Boolean = live(s).let { l -> l.isEmpty() || l.any { s.inTop(n, it) } }
+    /** The notes list: nothing chosen = everything but the shared ones (they have their own choice). */
+    fun notes(s: WState): List<Note> = if (live(s).isEmpty()) s.own else s.notes.filter { shows(s, it) }
     fun rems(s: WState): List<Rem> = s.rems.filter { r -> s.note(r.noteId)?.let { shows(s, it) } ?: true }
     fun places(s: WState): List<PlaceRem> = s.places.filter { r -> s.note(r.noteId)?.let { shows(s, it) } ?: true }
 
@@ -403,6 +420,7 @@ class Store(private val ctx: Context, private val scope: CoroutineScope) {
                         id = n.optString("id"), title = n.optString("t"), color = n.optString("c"), cat = n.optString("cat"),
                         pinned = n.optBoolean("pin"), favorite = n.optBoolean("fav"), at = n.optLong("at"), readOnly = n.optBoolean("ro"),
                         locked = n.optBoolean("lock"), blurTitle = n.optBoolean("bt"), blurBody = n.optBoolean("bb"),
+                        shared = n.optBoolean("sh"),
                         lines = n.optJSONArray("b").list { b ->
                             Line(
                                 b.optString("id"), b.optString("k"), b.optString("x"), b.optBoolean("d"), b.optInt("i"), b.optLong("ms"),
