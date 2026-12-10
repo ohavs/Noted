@@ -40,6 +40,7 @@ class NotedApp : Application() {
     @OptIn(FlowPreview::class)
     override fun onCreate() {
         super.onCreate()
+        com.ohav.noted.data.Shop.init(this)
         db = NotedDatabase.create(this)
         notes = NotesRepository(db)
         templates = com.ohav.noted.data.Templates(db)

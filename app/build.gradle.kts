@@ -113,4 +113,6 @@ dependencies {
     implementation(libs.glance.appwidget)
     implementation(libs.play.wearable)
     testImplementation(libs.junit)
+    // the real org.json for JVM tests (android.jar only has stubs)
+    testImplementation("org.json:json:20240303")
 }

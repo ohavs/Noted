@@ -1,0 +1,44 @@
+package com.ohav.noted.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class ShopTest {
+    private fun cat(s: String) = Shop.categoryOf(s, "")
+
+    @Test fun commonItems() {
+        assertEquals("dairy", cat("חלב נטול לקטוז"))
+        assertEquals("veg", cat("נענע"))
+        assertEquals("veg", cat("בזיליקום"))
+        assertEquals("veg", cat("עגבניות שרי"))
+        assertEquals("bread", cat("פיתות"))
+        assertEquals("clean", cat("נייר טואלט"))
+        assertEquals("other", cat("מתנה לדני"))
+    }
+
+    @Test fun longestPhraseWins() {
+        assertEquals("pantry", cat("חלב קוקוס"))
+        assertEquals("pantry", cat("פלפל שחור"))
+        assertEquals("veg", cat("פלפל אדום"))
+        assertEquals("care", cat("מרכך שיער"))
+        assertEquals("clean", cat("מרכך כביסה"))
+    }
+
+    @Test fun prefixAndPunctuation() {
+        assertEquals("dairy", cat("והחלב!"))
+        assertEquals("dairy", cat("קוטג' 5%"))
+        assertEquals("veg", cat("ג'ינג'ר"))
+    }
+
+    @Test fun handPickedWins() {
+        assertEquals("frozen", Shop.categoryOf("חלב", Shop.put("", "cat", "frozen")))
+    }
+
+    @Test fun extraKeys() {
+        val x = Shop.put(Shop.put("", "q", "2"), "cat", "veg")
+        assertEquals("2", Shop.qty(x))
+        assertEquals("", Shop.qty(Shop.put(x, "q", "")))
+        assertEquals("cart", Shop.headingKey(BlockType.H3, Shop.put("", "shop", "cart")))
+        assertEquals("", Shop.headingKey(BlockType.P, Shop.put("", "shop", "cart")))
+    }
+}
