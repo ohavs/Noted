@@ -1,7 +1,7 @@
 # PROGRESS — noted
 
 ## Now
-- **2026-12-10 — איפה מצלצל + פס גלילה (לא נבדק במכשיר)**. בחירת הבעלים: אייקונים בשורת הסיכום.
+- **2026-12-10 — APK v0.2.115, Windows desktop-v0.1.13 — איפה מצלצל + פס גלילה (לא נבדק במכשיר)**. בחירת הבעלים: אייקונים בשורת הסיכום.
   - `ringOn` בתזכורת: "" שניהם (ברירת מחדל), "phone", "pc". בגיליון (טלפון: `RingOn` ב-`TimeSetBar`; אתר/מחשב: `.ring-on` ליד `.picker-sum`) — טלפון + מחשב, דלוק = accent, כבוי = קו אלכסוני; לפחות אחד נשאר (רטט reject + ניעור). הסיכום מוסיף "רק בטלפון"/"רק במחשב". לא נזכר בין תזכורות.
   - טלפון: `pc` → `fireDue` מקדם בשקט (בלי התראה), `rangElsewhere` לא מצלצל. אתר/מחשב: `phone` → `ring()` שקט. Room v12 (`M11_12`), Firestore/push (`functions` reminderWritten)/גיבוי.
   - פס גלילה (אתר + Windows): `::-webkit-scrollbar` גלובלי ב-app.css (דק, מעוגל, accent בגרירה). `scrollbar-width` על אלמנט מבטל את העיצוב ב-Chromium — לא להשתמש בו (חוץ מ-`none`). WebView2: Fluent scrollbars כבויים ב-`BROWSER_ARGS`.
