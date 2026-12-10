@@ -547,6 +547,17 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
         if (known != null && kotlin.math.abs(known) == at && (known < 0) == deleted) return
         val rd = db.reminders()
         val local = rd.get(id)
+        // still pending here and due now (or within seconds), but another device already rang it and
+        // moved it on / deleted it: this phone's alarm would never go off — ring it here too
+        val now = System.currentTimeMillis()
+        val wasDue = local?.dueAt
+        val newDue = if (deleted || local == null) null else local.copy(
+            occ = f["occ"] as? String ?: local.occ, fired = f["fired"] == true, snoozeAt = (f["snoozeAt"] as? Number)?.toLong(),
+        ).dueAt
+        val rangThere = local != null && local.at < at && wasDue != null && wasDue <= now + 20_000 && now - wasDue < 10 * 60_000 && newDue != wasDue
+        if (rangThere) {
+            (ctx.applicationContext as? com.ohav.noted.NotedApp)?.reminders?.let { runCatching { it.rangElsewhere(local) } }
+        }
         if (deleted) {
             if (local != null && local.at <= at) {
                 rd.delete(id)
@@ -565,7 +576,10 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
             rd.upsert(r)
             if (r.blockId.isEmpty()) rd.mirror(r.noteId, r.occAt)
             // a reminder done / moved somewhere else stops ringing here
-            if (local != null && (r.dueAt ?: Long.MAX_VALUE) > System.currentTimeMillis()) {
+            // — but not when it just rang there (the ringing above), nor for another device moving it on
+            // the same way this phone did when it rang here a moment ago
+            val echo = local != null && r.dueAt == wasDue && now - local.at < 90_000
+            if (local != null && !rangThere && !echo && (r.dueAt ?: Long.MAX_VALUE) > System.currentTimeMillis()) {
                 androidx.core.app.NotificationManagerCompat.from(ctx).cancel(com.ohav.noted.reminders.Notifier.idOf(id))
             }
         }

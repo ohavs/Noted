@@ -247,6 +247,52 @@ const rung = new Set();
 let audio = null;
 const TONES = { system: 'tone_bell', bell: 'tone_bell', glass: 'tone_glass', soft: 'tone_soft', marimba: 'tone_marimba', drop: 'tone_drop', pop: 'tone_pop' };
 
+// ------------------------------------------------------------------ sound (settings): per device, like the phone's
+const TONE_LIST = [['bell', 'פעמון'], ['glass', 'זכוכית'], ['soft', 'אקורד רך'], ['marimba', 'מרימבה'], ['drop', 'טיפה'], ['pop', 'נקישה'], ['silent', 'שקט · בלי צליל']];
+export const toneVol = () => Math.max(0, Math.min(1, settings.get('toneVol', 0.8)));
+let preview = null;
+function play(tone, vol) {
+  try {
+    preview = preview || new Audio();
+    preview.pause();
+    if (tone === 'silent' || !vol) return;
+    preview.src = `${P.desktop ? './' : '/'}tones/${TONES[tone] || 'tone_bell'}.ogg`;
+    preview.volume = vol;
+    preview.currentTime = 0;
+    preview.play().catch(() => {});
+  } catch { /* */ }
+}
+export function soundSettings() {
+  const box = h('section.set-card.tones');
+  const paint = () => {
+    const cur = settings.get('tone', 'bell') === 'system' ? 'bell' : settings.get('tone', 'bell');
+    const vol = toneVol();
+    const slider = h('input.vol-range', { type: 'range', min: 0, max: 100, step: 5, value: Math.round(vol * 100), 'aria-label': 'עוצמה', style: { '--p': Math.round(vol * 100) + '%' } });
+    const pct = h('b.vol-pct', `${Math.round(vol * 100)}%`);
+    slider.addEventListener('input', () => {
+      const v = Number(slider.value) / 100;
+      settings.set('toneVol', v);
+      slider.style.setProperty('--p', slider.value + '%');
+      pct.textContent = `${slider.value}%`;
+      $('.vol-ic', box).className = `vol-ic ph ph-${v === 0 ? 'speaker-slash' : v < 0.5 ? 'speaker-low' : 'speaker-high'}`;
+      haptic('tick');
+    });
+    slider.addEventListener('change', () => play(settings.get('tone', 'bell'), toneVol()));
+    box.replaceChildren(
+      h('div.tone-list', ...TONE_LIST.map(([id, name]) => h(`button.tone-row.press${cur === id ? '.on' : ''}`, { 'data-scale': '.98', 'aria-pressed': String(cur === id), on: { click: () => {
+        settings.set('tone', id); haptic('tick'); play(id, toneVol()); paint();
+      } } }, icon(id === 'silent' ? 'bell-slash' : cur === id ? 'speaker-high' : 'music-note', cur === id), h('span', name), h(`span.radio${cur === id ? '.on' : ''}`)))),
+      h(`div.vol-row${cur === 'silent' ? '.off' : ''}`,
+        h('i', { class: `vol-ic ph ph-${vol === 0 ? 'speaker-slash' : vol < 0.5 ? 'speaker-low' : 'speaker-high'}`, 'aria-hidden': 'true' }),
+        slider, pct),
+      h('p.set-text', P.desktop ? 'הצליל והעוצמה של חלון התזכורת במחשב הזה. בטלפון — בהגדרות שבטלפון.' : 'הצליל כשתזכורת מצלצלת באתר הפתוח. בטלפון — בהגדרות שבטלפון.'),
+    );
+  };
+  paint();
+  return [h('h3.set-sec', 'צליל התזכורת'), box];
+}
+
+
 export function startRinging() {
   setInterval(check, 15000);
   setTimeout(check, 2500);
@@ -282,7 +328,11 @@ function check() {
     if (due == null) continue;
     if (due > now + 1000) { seen.set(r.id, { r, due }); soonest = Math.min(soonest, due); continue; }
     seen.delete(r.id);
-    if (fire(r, due)) advanceReminder(r, now).catch(() => {});
+    fire(r, due);
+    // the phone moves it on when it rings; only if it hasn't within 45 s (off, no signal) does this
+    // side — moving it on first would cancel the phone's alarm before it goes off
+    if (now - due >= 45e3) advanceReminder(r, now).catch(() => {});
+    else soonest = Math.min(soonest, due + 45e3);
   }
   // on the second, not on the next 15 s tick
   clearTimeout(timer);
@@ -296,7 +346,8 @@ function ring(r) {
   if (line?.done && parseRule(r.rule).kind === 'none') return;
   const title = clean(line?.text || n.title).trim() || 'תזכורת';
   if (P.ring?.({ id: r.id, noteId: n.id, title, body: line ? clean(n.title) : '', sticky: !!r.sticky, color: n.color })) return;
-  try { audio = audio || new Audio(); audio.src = `/tones/${TONES[settings.get('tone', 'bell')] || 'tone_bell'}.ogg`; audio.play().catch(() => {}); } catch { /* */ }
+  const tone = settings.get('tone', 'bell');
+  if (tone !== 'silent') try { audio = audio || new Audio(); audio.src = `/tones/${TONES[tone] || 'tone_bell'}.ogg`; audio.volume = toneVol(); audio.play().catch(() => {}); } catch { /* */ }
   if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
     const nt = new Notification(title, { body: line ? clean(n.title) : '', tag: r.id, icon: '/icon-192.png', requireInteraction: !!r.sticky });
     nt.onclick = () => { focus(); import('./editor.js').then((m) => m.openEditor(n.id)); nt.close(); };

@@ -4,7 +4,7 @@ import { S, start, stop, changed, COLORS, createNote, setMeta, toggleCheck, writ
 import { h, $, icon, applyMotion, applyTheme, toast, sheet, confirmDialog, promptDialog, haptic, settings, animate, fmtRel } from './ui.js';
 import { toHTML, clean, esc } from './rich.js';
 import { openEditor } from './editor.js';
-import { openReminder, startRinging, agenda, reminderChip, placeChip } from './reminders.js';
+import { openReminder, startRinging, agenda, reminderChip, placeChip, soundSettings } from './reminders.js';
 import { openScreens, connectScreen, addToScreen } from './screens.js';
 import { P } from './platform.js';
 
@@ -406,6 +406,7 @@ function settingsView() {
     h('section.set-card', h('div.accents', ...['fire', 'forest', 'ink', 'plum'].map((a) => h(`button.accent-dot.press${settings.get('accent', 'fire') === a ? '.on' : ''}`, { 'data-a': a, 'aria-label': a, on: { click: () => { settings.set('accent', a); applyTheme(); renderView(); } } })))),
     h('h3.set-sec', 'גופן'),
     h('section.set-card', seg('font', [['condensed', 'צפוף'], ['soft', 'רך'], ['editorial', 'עיתונאי']], 'condensed')),
+    ...soundSettings(),
     ...P.settings.flatMap((f) => f()),
     P.desktop ? null : h('h3.set-sec', 'התראות בדפדפן'),
     P.desktop ? null : h('section.set-card',

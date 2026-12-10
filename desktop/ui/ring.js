@@ -31,7 +31,7 @@ function add(x) {
   root.prepend(el);
   fit();
   animate(el, [{ opacity: 0, transform: 'translateY(30px) scale(.94)' }, { opacity: 1, transform: 'none' }], 'touch');
-  try { audio.src = `./tones/${TONES[x.tone] || 'tone_bell'}.ogg`; audio.play().catch(() => {}); } catch { /* */ }
+  if (x.tone !== 'silent') try { audio.src = `./tones/${TONES[x.tone] || 'tone_bell'}.ogg`; audio.volume = Math.max(0, Math.min(1, x.vol ?? 0.8)); audio.play().catch(() => {}); } catch { /* */ }
   // a sticky one waits for an answer; the rest step aside after two minutes
   if (!x.sticky) setTimeout(() => { if (shown.get(x.id) === el) leave(x.id); }, 120e3);
 }

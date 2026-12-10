@@ -3,7 +3,7 @@
 import { GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
 import { P } from '../../web/src/platform.js';
 import { S, writeBlocks, toggleCheck, doneReminder, patchReminder, uuid, canEdit, between } from '../../web/src/model.js';
-import { h, icon, toast, haptic, settings, confirmDialog, hm, dayDiff, DAYS_FULL } from '../../web/src/ui.js';
+import { h, $, icon, toast, haptic, animate, settings, hm, dayDiff, DAYS_FULL } from '../../web/src/ui.js';
 import { clean } from '../../web/src/rich.js';
 import { dueAt, parseRule, repeatText } from '../../web/src/repeat.js';
 import { invoke, listen, emitTo, SITE } from './tauri.js';
@@ -45,7 +45,7 @@ addEventListener('click', (e) => {
 P.ring = (x) => {
   const r = S.reminders.get(x.id);
   const rep = r ? parseRule(r.rule, r.until) : { kind: 'none' };
-  invoke('ring_show', { item: { ...x, repeat: rep.kind === 'none' ? '' : repeatText(rep), tone: settings.get('tone', 'bell'), theme: themeOf() } }).catch(() => {});
+  invoke('ring_show', { item: { ...x, repeat: rep.kind === 'none' ? '' : repeatText(rep), tone: settings.get('tone', 'bell'), vol: settings.get('toneVol', 0.8), theme: themeOf() } }).catch(() => {});
   return true;
 };
 listen('ring-action', async ({ payload: { id, act } }) => {
@@ -205,25 +205,61 @@ P.settings.push(() => {
   ];
 });
 
-// ------------------------------------------------------------------ updates
-let offered = '';
+// ------------------------------------------------------------------ updates: a banner on the main screen
+let banner = null;
+function hideBanner() {
+  const el = banner; banner = null;
+  if (!el) return;
+  animate(el, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-16px) scale(.97)' }], 'glide').finished.finally(() => el.remove());
+}
+function showBanner(v) {
+  if (banner?.dataset.v === v) return;
+  banner?.remove();
+  const bar = h('i.upd-bar');
+  const msg = h('small', 'ייסגר לרגע ויחזור מעודכן');
+  const go = h('button.btn.dark.press.upd-go', { on: { click: () => install(go, msg, bar) } }, 'עדכון');
+  banner = h('div.upd-banner', { role: 'status', dataset: { v } },
+    h('span.upd-ic', icon('arrow-circle-down', true)),
+    h('div.upd-txt', h('b', `גרסה ${v} מוכנה`), msg),
+    go,
+    h('button.icon-btn.press', { 'aria-label': 'אחר כך', title: 'אחר כך', on: { click: () => { settings.set('updLater', v); haptic('light'); hideBanner(); } } }, icon('x')),
+    bar,
+  );
+  document.body.append(banner);
+  animate(banner, [{ opacity: 0, transform: 'translateY(-24px) scale(.97)' }, { opacity: 1, transform: 'none' }], 'touch');
+}
 export async function checkUpdate(manual = false) {
   try {
     const v = await invoke('update_check');
-    if (!v) { if (manual) toast('זו הגרסה האחרונה', { icon: 'check-circle' }); return; }
-    if (!manual && offered === v) return;
-    offered = v;
-    toast(`גרסה ${v} מוכנה`, { icon: 'arrow-circle-down', action: 'עדכון', ms: manual ? 12000 : 30000, onAction: install });
+    if (!v) { if (manual) toast('זו הגרסה האחרונה', { icon: 'check-circle' }); hideBanner(); return; }
+    if (!manual && settings.get('updLater', '') === v) return;
+    showBanner(v);
   } catch (e) {
     if (manual) toast('הבדיקה לא הצליחה — נסו שוב מאוחר יותר', { icon: 'warning-circle' });
   }
 }
-async function install() {
-  if (!(await confirmDialog({ title: 'לעדכן עכשיו?', text: 'noted ייסגר לרגע ויחזור בגרסה החדשה.', ok: 'עדכון', ic: 'arrow-circle-down' }))) return;
-  toast('מוריד את העדכון…', { icon: 'arrow-circle-down', ms: 120000 });
-  try { await invoke('update_install'); } catch { toast('העדכון נכשל — נסו שוב', { icon: 'warning-circle' }); }
+async function install(btn, msg, bar) {
+  haptic('confirm');
+  btn.classList.add('off');
+  btn.textContent = 'מוריד…';
+  banner?.classList.add('busy');
+  try { await invoke('update_install'); } catch {
+    btn.classList.remove('off'); btn.textContent = 'נסו שוב'; banner?.classList.remove('busy');
+    msg.textContent = 'העדכון נכשל — בדקו את החיבור ונסו שוב';
+    bar.style.transform = 'scaleX(0)';
+    haptic('reject');
+  }
 }
+listen('update-progress', ({ payload: [got, total] }) => {
+  if (!banner) return;
+  const p = total ? Math.min(1, got / total) : 0;
+  $('.upd-bar', banner).style.transform = `scaleX(${p})`;
+  $('.upd-go', banner).textContent = total ? `${Math.round(p * 100)}%` : 'מוריד…';
+  if (p >= 1) $('.upd-txt small', banner).textContent = 'מתקין ומפעיל מחדש…';
+});
 setTimeout(checkUpdate, 20e3);
-setInterval(checkUpdate, 6 * 3600e3);
+setInterval(checkUpdate, 2 * 3600e3);
+let lastCheck = Date.now();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastCheck > 30 * 60e3) { lastCheck = Date.now(); checkUpdate(); } });
 
 listen('new-note', () => document.querySelector('#new')?.click());

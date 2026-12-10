@@ -73,6 +73,17 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -669,21 +680,30 @@ private fun ColumnScope.PickerBody(m: PickerModel, onRemove: (() -> Unit)?, extr
     }
     Spacer(Modifier.height(18.dp))
 
-    // ---- giant digits
+    // ---- giant digits: drag to roll, tap to type (0 = hours, 1 = minutes, -1 = none)
+    var edit by remember { mutableIntStateOf(-1) }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            Digits(m.at.hour, stepPx = 30.dp) { d, _ -> m.at = m.at.withHour(Math.floorMod(m.at.hour + d, 24)) }
+            Digits(
+                m.at.hour, stepPx = 30.dp, max = 24, editing = edit == 0,
+                onEdit = { on -> edit = if (on) 0 else if (edit == 0) -1 else edit },
+                onSet = { v, full -> m.at = m.at.withHour(v); if (full) edit = 1 },
+            ) { d, _ -> m.at = m.at.withHour(Math.floorMod(m.at.hour + d, 24)) }
             Text(":", style = digitStyle(), color = c.ink3, modifier = Modifier.padding(horizontal = 4.dp).padding(bottom = 10.dp))
-            Digits(m.at.minute, stepPx = 26.dp) { d, drag ->
-                // a drag moves in fives (37 → 40 → 45), a tap fine-tunes by one
+            Digits(
+                m.at.minute, stepPx = 26.dp, max = 60, editing = edit == 1,
+                onEdit = { on -> edit = if (on) 1 else if (edit == 1) -1 else edit },
+                onSet = { v, full -> m.at = m.at.withMinute(v); if (full) edit = -1 },
+            ) { d, _ ->
+                // a drag moves in fives (37 → 40 → 45)
                 val now = m.at.minute
-                val next = if (!drag) now + d else if (d > 0) (now / 5 + 1) * 5 else (now + 4) / 5 * 5 - 5
+                val next = if (d > 0) (now / 5 + 1) * 5 else (now + 4) / 5 * 5 - 5
                 m.at = m.at.withMinute(Math.floorMod(next, 60))
             }
         }
     }
     Text(
-        "גוררים למעלה או למטה · הקשה על הדקות = דקה אחת", style = t.caption, color = c.ink3, textAlign = TextAlign.Center,
+        if (edit >= 0) "מקלידים שעה · אחרי שתי ספרות עוברים לדקות" else "גוררים למעלה או למטה · הקשה על המספר = הקלדה", style = t.caption, color = c.ink3, textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
     )
     Spacer(Modifier.height(22.dp))
@@ -823,19 +843,23 @@ internal fun MonthGrid(month: YearMonth, selected: LocalDate?, min: LocalDate, o
 private fun digitStyle() = Noted.type.hero.copy(fontSize = 80.sp, lineHeight = 84.sp, fontFeatureSettings = "tnum", fontWeight = FontWeight.Bold)
 
 /**
- * Two giant digits: drag up/down (a tick per [stepPx]; `drag = true`), or tap the top/bottom half
- * (`drag = false`). Slow drags are precise; a fast flick still covers ground (×1.6 past 1.2 dp/ms).
+ * Two giant digits: drag up/down (a tick per [stepPx]). Slow drags are precise; a fast flick still
+ * covers ground (×1.6 past 1.2 dp/ms). A tap turns them into a field: every digit typed applies at
+ * once ([onSet], `full` = both digits in), Done or leaving it ends typing.
  */
 @Composable
-private fun Digits(value: Int, stepPx: Dp, onStep: (Int, Boolean) -> Unit) {
+private fun Digits(
+    value: Int, stepPx: Dp, max: Int, editing: Boolean,
+    onEdit: (Boolean) -> Unit, onSet: (Int, Boolean) -> Unit, onStep: (Int, Boolean) -> Unit,
+) {
     val c = Noted.colors
     val haptics = Noted.haptics
     val step = with(LocalDensity.current) { stepPx.toPx() }
     val stepNow by rememberUpdatedState(onStep)
     var active by remember { mutableStateOf(false) }
     var dir by remember { mutableIntStateOf(1) }
-    val bg by animateColorAsState(if (active) c.accentSoft else c.bg, Motion.glide(), label = "digitBg")
-    val s by animateFloatAsState(if (active) 1.04f else 1f, Motion.touch(), label = "digitScale")
+    val bg by animateColorAsState(if (active || editing) c.accentSoft else c.bg, Motion.glide(), label = "digitBg")
+    val s by animateFloatAsState(if (active || editing) 1.04f else 1f, Motion.touch(), label = "digitScale")
     fun bump(d: Int, drag: Boolean) {
         dir = d
         stepNow(d, drag)
@@ -847,34 +871,62 @@ private fun Digits(value: Int, stepPx: Dp, onStep: (Int, Boolean) -> Unit) {
             .size(132.dp, 112.dp)
             .clip(Squircle(26.dp))
             .background(bg)
-            .pointerInput(Unit) {
-                detectTapGestures(onPress = { active = true; tryAwaitRelease(); active = false }) { o -> bump(if (o.y < size.height / 2f) 1 else -1, false) }
-            }
-            .pointerInput(step) {
-                var acc = 0f
-                var done = 0
-                var last = 0L
-                val fast = 1.2.dp.toPx()
-                detectVerticalDragGestures(
-                    onDragStart = { acc = 0f; done = 0; last = 0L; active = true },
-                    onDragEnd = { active = false },
-                    onDragCancel = { active = false },
-                ) { change, dy ->
-                    change.consume()
-                    val dt = if (last == 0L) 16L else (change.uptimeMillis - last).coerceAtLeast(1L)
-                    last = change.uptimeMillis
-                    acc -= dy * if (kotlin.math.abs(dy) / dt > fast) 1.6f else 1f
-                    val want = (acc / step).toInt()
-                    while (done != want) {
-                        val d = if (want > done) 1 else -1
-                        done += d
-                        bump(d, true)
+            .then(
+                if (editing) Modifier
+                else Modifier
+                    .pointerInput(Unit) {
+                        detectTapGestures(onPress = { active = true; tryAwaitRelease(); active = false }) { haptics.light(); onEdit(true) }
                     }
-                }
-            },
+                    .pointerInput(step) {
+                        var acc = 0f
+                        var done = 0
+                        var last = 0L
+                        val fast = 1.2.dp.toPx()
+                        detectVerticalDragGestures(
+                            onDragStart = { acc = 0f; done = 0; last = 0L; active = true },
+                            onDragEnd = { active = false },
+                            onDragCancel = { active = false },
+                        ) { change, dy ->
+                            change.consume()
+                            val dt = if (last == 0L) 16L else (change.uptimeMillis - last).coerceAtLeast(1L)
+                            last = change.uptimeMillis
+                            acc -= dy * if (kotlin.math.abs(dy) / dt > fast) 1.6f else 1f
+                            val want = (acc / step).toInt()
+                            while (done != want) {
+                                val d = if (want > done) 1 else -1
+                                done += d
+                                bump(d, true)
+                            }
+                        }
+                    },
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        AnimatedContent(
+        if (editing) {
+            val shown = "%02d".format(value)
+            var tf by remember { mutableStateOf(TextFieldValue(shown, TextRange(0, shown.length))) }
+            val focus = remember { FocusRequester() }
+            var had by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { focus.requestFocus() }
+            BasicTextField(
+                value = tf,
+                onValueChange = { nv ->
+                    val digits = nv.text.filter(Char::isDigit).takeLast(2)
+                    val v = digits.toIntOrNull()
+                    if (v != null && v >= max) { haptics.reject(); return@BasicTextField }
+                    tf = TextFieldValue(digits, TextRange(digits.length))
+                    if (v != null) { haptics.tick(); onSet(v, digits.length == 2) }
+                },
+                textStyle = digitStyle().copy(color = c.ink, textAlign = TextAlign.Center),
+                cursorBrush = SolidColor(c.accent),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onEdit(false) }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged {
+                    if (it.isFocused) had = true else if (had) onEdit(false)
+                },
+            )
+        } else AnimatedContent(
             targetState = value,
             transitionSpec = {
                 val d = dir

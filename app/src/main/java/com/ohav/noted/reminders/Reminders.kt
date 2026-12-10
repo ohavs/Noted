@@ -191,6 +191,19 @@ class Reminders(private val ctx: Context, private val db: NotedDatabase) {
         schedule()
     }
 
+    /**
+     * Another device (the computer, the site) rang [was] on the dot and moved it on before this
+     * phone's alarm went off — the alarm is then re-armed past it, so ring it here now instead.
+     * [was] = the copy this phone held, still pending; called only when it was due (or seconds away).
+     */
+    suspend fun rangElsewhere(was: ReminderEntity) {
+        val note = notes.get(was.noteId) ?: return
+        val blocks = Blocks.parse(note.blocks)
+        val line = if (was.blockId.isEmpty()) null else blocks.firstOrNull { it.id == was.blockId } ?: return
+        if (line?.done == true && !was.repeat.repeats) return
+        Notifier.show(ctx, was, note.title, line, blocks)
+    }
+
     /** Arms the single alarm for the earliest pending reminder (or disarms it). */
     suspend fun schedule() {
         val next = dao.live().mapNotNull { it.dueAt }.minOrNull()
