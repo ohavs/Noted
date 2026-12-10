@@ -137,11 +137,9 @@ class Templates(private val db: NotedDatabase) {
             val day = today.dayOfWeek.getDisplayName(TextStyle.FULL, he)
             return listOf(
                 Template(
-                    "b:shop", "קניות", "קניות", listOf(
-                        b(BlockType.H3, "ירקות ופירות"), b(BlockType.Check),
-                        b(BlockType.H3, "מקרר"), b(BlockType.Check),
-                        b(BlockType.H3, "מזווה"), b(BlockType.Check),
-                        b(BlockType.H3, "לבית"), b(BlockType.Check),
+                    // a shopping list: its own screen (departments, cart, quantities, photos)
+                    "b:shop", "רשימת קניות", "קניות", listOf(
+                        Block("", BlockType.H3, Shop.cart.title, extra = Shop.put("", "shop", Shop.CART)),
                     ), NoteColor.Butter, "", Ph.ShoppingCart, true,
                 ),
                 Template(

@@ -510,12 +510,12 @@ fun EditorHost(app: NotedApp, nav: EditorNav, toasts: ToastState) {
                 overlays.sheet.close()
                 com.ohav.noted.ui.home.toggleShade(app, toasts, live ?: n)
             }
-            if (live?.shareInfo?.readOnly != true) SheetRow(Ph.ShoppingCart, "רשימת קניות", end = if (state.shop) "פעיל" else null) {
+            if (live?.shareInfo?.readOnly != true) SheetRow(Ph.ShoppingCart, if (state.shop) "חזרה לפתק רגיל" else "המרה לרשימת קניות") {
                 overlays.sheet.close()
                 val on = !state.shop
                 state.setShop(on)
                 haptics.confirm()
-                if (on) toasts.show("כל מוצר נכנס לקטגוריה שלו", Ph.ShoppingCart)
+                if (on) toasts.show("כל מוצר עבר למחלקה שלו", Ph.ShoppingCart, action = "ביטול", millis = 4000) { state.undo() }
                 else toasts.show("חזר לפתק רגיל", Ph.ShoppingCart, action = "ביטול", millis = 4000) { state.undo() }
             }
             SheetRow(Ph.Copy, "העתקת הטקסט") {
@@ -784,17 +784,6 @@ private fun EditorPage(
             val said = blk?.takeIf { it.type == BlockType.Voice }?.let { com.ohav.noted.data.MediaExtra.voice(it.extra)?.text }.orEmpty()
             if (said.isNotBlank()) SheetRow(Ph.TextT, "התמלול כטקסט בפתק") { state.addTextAfter(id, said); overlays.sheet.close() }
             if (blk != null && blk.type in TEXT_TYPES && blk.text.isNotBlank()) {
-                if (state.shop && blk.type == BlockType.Check) {
-                    val key = com.ohav.noted.data.Shop.categoryOf(blk.text, blk.extra)
-                    SheetRow(Ph.Tag, "קטגוריה", end = com.ohav.noted.data.Shop.cat(key).title) {
-                        overlays.sheet.close()
-                        scope.launch { delay(180); catSheet(overlays, state, id) }
-                    }
-                    SheetRow(Ph.Plus, "כמות", end = com.ohav.noted.data.Shop.qty(blk.extra).ifEmpty { null }?.let { "×$it" }) {
-                        overlays.sheet.close()
-                        scope.launch { delay(180); qtySheet(overlays, state, id) }
-                    }
-                }
                 if (com.ohav.noted.data.MediaExtra.pics(blk.extra).isNotEmpty()) SheetRow(Ph.Image, "הסרת התמונה מהשורה") {
                     state.clearLinePic(id)
                     overlays.sheet.close()
@@ -849,7 +838,24 @@ private fun EditorPage(
                     ) { remindNow("", null) }
                     BarIcon(Ph.DotsThreeVertical, "עוד", c.noteInk, onClick = onMenu)
                 }
-                Column(
+                // the note's top: when it was made, its title, its chips
+                val head: @Composable () -> Unit = {
+                    if (createdAt > 0L) CreatedLine(createdAt)
+                    TitleField(state)
+                    if (state.readOnly) {
+                        val owner = state.share.ownerMember
+                        NoteReminderChip(Ph.Eye, "צפייה בלבד" + (owner?.let { " · של ${it.first}" } ?: "")) { onShare() }
+                    }
+                    LocalReminders.current[state.noteId]?.let { r -> NoteReminderChip(if (r.repeat.repeats) Ph.Repeat else Ph.BellRinging, r.chip()) { remindNow("", null) } }
+                    LocalPlaceChips.current[state.noteId]?.let { pc ->
+                        val remindPlaceNow = LocalRemindPlace.current
+                        NoteReminderChip(if (pc.leave) Ph.SignOut else Ph.MapPin, pc.text + if (pc.always) " · בכל פעם" else "") { remindPlaceNow("", null) }
+                    }
+                    catLine()
+                }
+                // a shopping list has a screen of its own
+                if (state.shop) ShopList(state, media, toasts, dismiss, Modifier.weight(1f).fillMaxWidth(), head)
+                else Column(
                     Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -863,18 +869,7 @@ private fun EditorPage(
                         .verticalScroll(scroll)
                         .padding(start = 22.dp, end = 22.dp, top = 6.dp),
                 ) {
-                    if (createdAt > 0L) CreatedLine(createdAt)
-                    TitleField(state)
-                    if (state.readOnly) {
-                        val owner = state.share.ownerMember
-                        NoteReminderChip(Ph.Eye, "צפייה בלבד" + (owner?.let { " · של ${it.first}" } ?: "")) { onShare() }
-                    }
-                    LocalReminders.current[state.noteId]?.let { r -> NoteReminderChip(if (r.repeat.repeats) Ph.Repeat else Ph.BellRinging, r.chip()) { remindNow("", null) } }
-                    LocalPlaceChips.current[state.noteId]?.let { pc ->
-                        val remindPlaceNow = LocalRemindPlace.current
-                        NoteReminderChip(if (pc.leave) Ph.SignOut else Ph.MapPin, pc.text + if (pc.always) " · בכל פעם" else "") { remindPlaceNow("", null) }
-                    }
-                    catLine()
+                    head()
                     Spacer(Modifier.height(10.dp))
                     BlockList(state, onBlockMenu = ::blockMenu, toasts = toasts)
                     // tap under the last block → keep writing at the end
@@ -889,7 +884,9 @@ private fun EditorPage(
                 }
                 if (media.recording) {
                     com.ohav.noted.ui.media.RecorderPanel(media.recorder, onCancel = media::cancelRecording, onDone = media::finishRecording)
-                } else if (!state.readOnly) SmartBar(state, toasts)
+                } else if (!state.readOnly) {
+                    if (state.shop) ShopAddBar(state, toasts) else SmartBar(state, toasts)
+                }
             }
             SelectionBubble(bubble, origin, state)
             MediaOverlays(media)
@@ -901,7 +898,7 @@ private fun EditorPage(
  * Nested-scroll side of "pull the page down to close": once armed (the drag began at the top),
  * whatever the page can't scroll further down becomes the pull; scrolling back up eats it first.
  */
-private class PullToDismiss(
+internal class PullToDismiss(
     val dist: Float,
     val closing: () -> Boolean,
     val onPull: (Float) -> Unit,
@@ -1076,8 +1073,6 @@ private fun BlockList(state: EditorState, onBlockMenu: (String) -> Unit, toasts:
                 counters[lvl]
             } else { counters.fill(0); 0 }
             val dragging = dragId == b.id
-            // shopping list: the cart's items stay folded until its heading is tapped
-            if (!state.cartOpen && b.type == BlockType.Check && b.done && state.shop) return@forEachIndexed
             androidx.compose.runtime.key(b.id) {
                 val sh = shiftOf(b.id)
                 // lifted → dropped eases on glide: scale and shadow settle, they don't snap off
@@ -1199,7 +1194,6 @@ private fun BlockRow(
         runCatching { b.focus.requestFocus() }
     }
 
-    if (b.shopKey.isNotEmpty()) { ShopHeading(state, b, toasts); return }
     Row(
         Modifier
             .fillMaxWidth()
@@ -1300,23 +1294,6 @@ private fun BlockRow(
                         Text(pc.text, style = t.meta, color = c.noteInk2, maxLines = 1)
                     }
                 }
-            }
-        }
-        // shopping list: the item's quantity, tap to change
-        if (b.type == BlockType.Check && state.shop && b.text.isNotBlank()) {
-            val q = com.ohav.noted.data.Shop.qty(b.extra)
-            val overlays = LocalOverlays.current
-            if (q.isNotEmpty() || focused) Box(
-                Modifier
-                    .padding(top = 4.dp, start = 6.dp)
-                    .height(28.dp)
-                    .press(scale = .9f) { haptics.light(); qtySheet(overlays, state, b.id) }
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(c.noteInk.copy(alpha = if (q.isNotEmpty()) .09f else .05f))
-                    .padding(horizontal = 9.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(if (q.isNotEmpty()) "×$q" else "כמות", style = t.meta, color = if (q.isNotEmpty()) c.noteInk else c.noteInk2, maxLines = 1)
             }
         }
         // the line's own picture: small at its end, tap to see it full size
@@ -1736,118 +1713,6 @@ private fun BarBtn(icon: ImageVector, desc: String, on: Boolean = false, onClick
                         .background(c.inverse)
                         .padding(horizontal = 12.dp, vertical = 7.dp),
                 )
-            }
-        }
-    }
-}
-
-/** A shopping-list category heading (not editable): its name and count; the cart folds and empties. */
-@Composable
-private fun ShopHeading(state: EditorState, b: EdBlock, toasts: ToastState) {
-    val c = Noted.colors
-    val t = Noted.type
-    val haptics = Noted.haptics
-    val key = b.shopKey
-    val cat = com.ohav.noted.data.Shop.cat(key)
-    val cart = key == com.ohav.noted.data.Shop.CART
-    val i = state.indexOf(b.id)
-    val count = if (cart) state.blocks.count { it.type == BlockType.Check && it.done }
-    else state.blocks.drop(i + 1).takeWhile { it.shopKey.isEmpty() && it.type == BlockType.Check }.size
-    val turn by animateFloatAsState(if (state.cartOpen) 1f else 0f, Motion.glide(), label = "cart")
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = if (cart) 18.dp else 14.dp, bottom = 4.dp)
-            .then(if (cart && count > 0) Modifier.press(scale = .98f) { haptics.tick(); state.cartOpen = !state.cartOpen } else Modifier)
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(cat.emoji, style = t.bodyStrong)
-        Spacer(Modifier.width(8.dp))
-        Text(cat.name, style = t.section, color = c.noteInk2)
-        Spacer(Modifier.width(8.dp))
-        if (count > 0) Text("$count", style = t.meta, color = c.noteInk2.copy(alpha = .7f))
-        if (cart && count > 0) {
-            Icon(Ph.CaretDown, null, Modifier.padding(start = 4.dp).size(14.dp).graphicsLayer { rotationZ = turn * 180f }, tint = c.noteInk2)
-            Spacer(Modifier.weight(1f))
-            if (!state.readOnly) Text(
-                "ניקוי העגלה", style = t.label, color = c.noteInk2,
-                modifier = Modifier.press(scale = .92f) {
-                    val n = state.clearCart()
-                    if (n > 0) {
-                        haptics.medium()
-                        toasts.show(if (n == 1) "מוצר אחד ירד מהרשימה" else "$n מוצרים ירדו מהרשימה", Ph.ShoppingCart, action = "ביטול", millis = 4000) { state.undo() }
-                    }
-                }.padding(horizontal = 6.dp, vertical = 4.dp),
-            )
-        } else if (cart) {
-            Spacer(Modifier.weight(1f))
-            Text("מה שמסמנים נכנס לכאן", style = t.meta, color = c.noteInk2.copy(alpha = .7f))
-        }
-    }
-}
-
-/** Quantity for a shopping item: − n + and a unit. */
-private fun qtySheet(overlays: com.ohav.noted.design.Overlays, state: EditorState, id: String) {
-    overlays.sheet.show("כמות") {
-        val c = Noted.colors
-        val t = Noted.type
-        val haptics = Noted.haptics
-        val b = state.blocks.firstOrNull { it.id == id } ?: return@show
-        val start = com.ohav.noted.data.Shop.qty(b.extra)
-        val units = listOf("", "ק״ג", "גרם", "ליטר", "אריזות")
-        var n by remember { mutableStateOf(start.takeWhile { it.isDigit() || it == '.' }.toDoubleOrNull() ?: 1.0) }
-        var unit by remember { mutableStateOf(units.firstOrNull { it.isNotEmpty() && start.endsWith(it) } ?: "") }
-        val step = if (unit == "גרם") 100.0 else if (unit == "ק״ג" || unit == "ליטר") .5 else 1.0
-        fun shown() = (if (n % 1.0 == 0.0) n.toLong().toString() else n.toString()) + if (unit.isNotEmpty()) " $unit" else ""
-        Text(b.text.trim(), style = t.sub, color = c.ink2, maxLines = 1, modifier = Modifier.padding(bottom = 14.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(56.dp).press(scale = .9f) { if (n - step >= step - 1e-9) { n -= step; haptics.tick() } else haptics.reject() }.clip(Shapes.md).background(c.bg2), contentAlignment = Alignment.Center) {
-                Icon(Ph.Minus, "פחות", Modifier.size(22.dp), tint = c.ink)
-            }
-            Text(shown(), style = t.cardTitle, color = c.ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f))
-            Box(Modifier.size(56.dp).press(scale = .9f) { n += step; haptics.tick() }.clip(Shapes.md).background(c.bg2), contentAlignment = Alignment.Center) {
-                Icon(Ph.Plus, "יותר", Modifier.size(22.dp), tint = c.ink)
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            units.forEach { u ->
-                val on = u == unit
-                Box(
-                    Modifier.weight(1f).height(40.dp).press(scale = .92f) {
-                        haptics.tick()
-                        if (u != unit) {
-                            unit = u
-                            n = when (u) { "גרם" -> 500.0; "ק״ג", "ליטר" -> 1.0; else -> n.coerceAtLeast(1.0).let { kotlin.math.round(it) } }
-                        }
-                    }.clip(Shapes.sm).background(if (on) c.accentSoft else c.bg2),
-                    contentAlignment = Alignment.Center,
-                ) { Text(u.ifEmpty { "יח׳" }, style = t.label, color = if (on) c.accent else c.ink2) }
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (start.isNotEmpty()) com.ohav.noted.design.Btn("בלי כמות", Modifier.weight(1f), kind = com.ohav.noted.design.BtnKind.Quiet) {
-                state.setQty(id, ""); overlays.sheet.close()
-            }
-            com.ohav.noted.design.Btn("שמירה", Modifier.weight(1f), kind = com.ohav.noted.design.BtnKind.Accent) {
-                haptics.confirm()
-                state.setQty(id, if (n == 1.0 && unit.isEmpty()) "" else shown())
-                overlays.sheet.close()
-            }
-        }
-    }
-}
-
-/** Moves a shopping item to another category by hand (remembered for next time). */
-private fun catSheet(overlays: com.ohav.noted.design.Overlays, state: EditorState, id: String) {
-    overlays.sheet.show("קטגוריה") {
-        val b = state.blocks.firstOrNull { it.id == id } ?: return@show
-        val now = com.ohav.noted.data.Shop.categoryOf(b.text, b.extra)
-        val cats = com.ohav.noted.data.Shop.cats
-        cats.forEachIndexed { i, k ->
-            SheetRow(Ph.Tag, k.title, end = if (k.key == now) "✓" else null, last = i == cats.lastIndex) {
-                overlays.sheet.close()
-                if (k.key != now) state.setItemCat(id, k.key)
             }
         }
     }

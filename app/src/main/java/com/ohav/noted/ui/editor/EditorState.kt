@@ -333,8 +333,6 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
         }
         blocks.addAll(i + 1, made)
         made.lastOrNull()?.let { pendingFocus = it.id to if (lines.size == 2) 0 else it.text.length }
-        // shopping list: the finished item glides into its category (the list's sink pass)
-        if (shop && b.type == BlockType.Check) { sinking = b.id to ++sinks }
     }
 
     private fun backspaceAtStart(b: EdBlock) {
@@ -413,11 +411,6 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
      * list (checkbox / bullet / number) the new row continues that list.
      */
     fun tapBelow() {
-        if (shop) {
-            arrangeShop()
-            blocks.firstOrNull { it.type == BlockType.Check && !it.done && it.text.isBlank() }?.let { pendingFocus = it.id to 0 }
-            return
-        }
         val last = blocks.lastOrNull()
         if (last != null && last.type in TEXT_TYPES && last.text.isEmpty()) {
             // an empty paragraph right under a list becomes the list's next row
@@ -624,7 +617,7 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
         val b = blocks.firstOrNull { it.id == id } ?: return
         val pics = MediaExtra.pics(b.extra)
         if (index !in pics.indices) return
-        if (b.type in TEXT_TYPES) setExtra(id, "") else if (pics.size == 1) delete(id) else setExtra(id, MediaExtra.ofPics(pics.filterIndexed { i, _ -> i != index }))
+        if (b.type in TEXT_TYPES) clearLinePic(id) else if (pics.size == 1) delete(id) else setExtra(id, MediaExtra.ofPics(pics.filterIndexed { i, _ -> i != index }))
     }
 
     /** A line's own picture (shown small at its end; one per line, a new one replaces it). */
@@ -655,13 +648,43 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
         record(true)
         if (on) {
             // written lines become items
-            blocks.forEach { b -> if (b.type in setOf(BlockType.P, BlockType.Bullet, BlockType.Num) && b.text.isNotBlank()) { b.type = BlockType.Check; b.indent = 0 } }
+            // written lines become items; the note's own headings and empty lines go (the list has its departments)
+            blocks.removeAll { it.type in setOf(BlockType.H1, BlockType.H2, BlockType.H3) || (it.type in TEXT_TYPES && it.text.isBlank()) }
+            blocks.forEach { b -> if (b.type in TEXT_TYPES && b.type != BlockType.Check) { b.type = BlockType.Check; b.indent = 0 } }
             blocks.add(EdBlock.new(BlockType.H3, Shop.cart.title, extra = Shop.put("", "shop", Shop.CART)))
             arrangeShop()
         } else {
             blocks.removeAll { it.shopKey.isNotEmpty() }
             if (blocks.none { it.type in TEXT_TYPES }) blocks.add(EdBlock.new())
         }
+        changed()
+    }
+
+    /**
+     * Adds an item typed into the list ("2 חלב", "עגבניות 1 ק״ג", "במבה x3" bring their quantity);
+     * returns it, or null for nothing typed.
+     */
+    fun addItem(typed: String): EdBlock? {
+        val (name, q) = Shop.parse(typed)
+        if (name.isBlank()) return null
+        record(true)
+        val b = EdBlock.new(BlockType.Check, name, extra = Shop.put("", "q", q))
+        blocks.add(b)
+        Shop.bought(name)
+        arrangeShop()
+        changed()
+        return b
+    }
+
+    /** Renames item [id] (its category is found again unless it was picked by hand). */
+    fun renameItem(id: String, text: String) {
+        val b = blocks.firstOrNull { it.id == id } ?: return
+        val t = text.trim()
+        if (t.isEmpty() || t == b.text) return
+        record(true)
+        b.spans = emptyList()
+        b.setText(t)
+        arrangeShop()
         changed()
     }
 
@@ -692,7 +715,7 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
     }
 
     /**
-     * Lays the list out: what isn't an item first, then one empty row to add with, then each
+     * Lays the list out: what isn't an item first, then each
      * category heading with its open items (store order), then the cart with the ticked ones.
      * Returns whether anything moved.
      */
@@ -702,20 +725,17 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
         val headings = now.filter { it.shopKey.isNotEmpty() }.associateBy { it.shopKey }
         val items = now.filter { it.type == BlockType.Check && it.shopKey.isEmpty() }
         val lead = now.filter { it.type != BlockType.Check && it.shopKey.isEmpty() && (it.type != BlockType.P || it.text.isNotBlank() || it.id == focused) }
-        val empty = items.filter { it.text.isBlank() && !it.done }
-        val add = empty.firstOrNull { it.id == focused } ?: empty.firstOrNull() ?: EdBlock.new(BlockType.Check)
         val open = items.filter { !it.done && it.text.isNotBlank() }
         val byCat = open.groupBy { Shop.categoryOf(it.text, it.extra) }
         val out = ArrayList<EdBlock>(now.size + 4)
         out += lead
-        out += add
         for (k in Shop.cats) {
             val list = byCat[k.key] ?: continue
             out += headings[k.key] ?: EdBlock.new(BlockType.H3, k.title, extra = Shop.put("", "shop", k.key))
             out += list
         }
         out += headings[Shop.CART] ?: EdBlock.new(BlockType.H3, Shop.cart.title, extra = Shop.put("", "shop", Shop.CART))
-        out += items.filter { it.done }
+        out += items.filter { it.done && it.text.isNotBlank() }
         out.forEach { if (it.type == BlockType.Check) it.indent = 0 }
         if (out.map { it.id } == now.map { it.id }) return false
         blocks.clear()

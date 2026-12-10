@@ -56,6 +56,61 @@ object Shop {
 
     fun qty(x: String): String = if (x.isEmpty()) "" else get(x, "q")
 
+    // ------------------------------------------------------------------ typing an item
+
+    private const val UNITS = "ק\"ג|ק״ג|קג|קילו|גרם|גר|ליטר|ל'|מ\"ל|מ״ל|יח'|יח׳|יחידות|אריזות|אריזה|חבילות|חבילה|בקבוקים|שקיות"
+    private val lead = Regex("^(\\d+(?:[.,]\\d+)?)\\s*($UNITS)?\\s+(.+)$")
+    private val trail = Regex("^(.+?)\\s+[x×*]?\\s*(\\d+(?:[.,]\\d+)?)\\s*($UNITS)?$")
+    private val times = Regex("^(.+?)\\s*[x×*]\\s*(\\d+)$")
+
+    private fun unitOf(u: String?): String = when (u.orEmpty()) {
+        "" -> ""; "ק\"ג", "ק״ג", "קג", "קילו" -> "ק״ג"; "גרם", "גר" -> "גרם"; "ליטר", "ל'" -> "ליטר"; "מ\"ל", "מ״ל" -> "מ״ל"
+        "יח'", "יח׳", "יחידות" -> ""; else -> u.orEmpty()
+    }
+
+    private fun qtyOf(n: String, u: String?): String {
+        val num = n.replace(',', '.')
+        val unit = unitOf(u)
+        if (unit.isEmpty() && (num == "1" || num == "0")) return ""
+        return if (unit.isEmpty()) num else "$num $unit"
+    }
+
+    /** What was typed → (item, quantity): "2 חלב", "עגבניות 1.5 ק״ג", "במבה x3". */
+    fun parse(typed: String): Pair<String, String> {
+        val t = typed.trim().replace(Regex("\\s+"), " ")
+        times.matchEntire(t)?.let { return it.groupValues[1].trim() to qtyOf(it.groupValues[2], null) }
+        lead.matchEntire(t)?.let { return it.groupValues[3].trim() to qtyOf(it.groupValues[1], it.groupValues[2]) }
+        trail.matchEntire(t)?.let { return it.groupValues[1].trim() to qtyOf(it.groupValues[2], it.groupValues[3]) }
+        return t to ""
+    }
+
+    // ------------------------------------------------------------------ what I usually buy
+
+    private var hist: android.content.SharedPreferences? = null
+
+    /** Counts an item as bought once more (for the suggestions). */
+    fun bought(name: String) {
+        val h = hist ?: return
+        val k = name.trim().ifEmpty { return }
+        val n = h.getString(k, null)?.substringBefore('|')?.toIntOrNull() ?: 0
+        h.edit().putString(k, "${n + 1}|${System.currentTimeMillis()}").apply()
+    }
+
+    /**
+     * Suggestions for what's being typed (by how often, then how recently, it was bought); with
+     * nothing typed, the usual ones. Items already on the list ([have], normalized) are left out.
+     */
+    fun suggest(typed: String, have: Set<String>, max: Int = 8): List<String> {
+        val h = hist ?: return emptyList()
+        val q = norm(parse(typed).first)
+        return h.all.entries.asSequence()
+            .mapNotNull { (k, v) -> (v as? String)?.split('|')?.let { p -> Triple(k, p.getOrNull(0)?.toIntOrNull() ?: 0, p.getOrNull(1)?.toLongOrNull() ?: 0L) } }
+            .filter { (k, _, _) -> norm(k) !in have && norm(k) != q }
+            .filter { (k, n, _) -> if (q.isEmpty()) n >= 2 else norm(k).let { it.startsWith(q) || it.split(' ').any { w -> w.startsWith(q) } } }
+            .sortedWith(compareByDescending<Triple<String, Int, Long>> { it.second }.thenByDescending { it.third })
+            .take(max).map { it.first }.toList()
+    }
+
     // ------------------------------------------------------------------ categories
 
     private val niqqud = Regex("[֑-ׇ]")
@@ -63,7 +118,10 @@ object Shop {
     fun norm(s: String): String = s.lowercase().replace(niqqud, "").replace(junk, " ").replace(Regex("\\s+"), " ").trim()
 
     private var prefs: android.content.SharedPreferences? = null
-    fun init(ctx: Context) { prefs = ctx.getSharedPreferences("shop", Context.MODE_PRIVATE) }
+    fun init(ctx: Context) {
+        prefs = ctx.getSharedPreferences("shop", Context.MODE_PRIVATE)
+        hist = ctx.getSharedPreferences("shop_hist", Context.MODE_PRIVATE)
+    }
 
     /** Remembers that [text] belongs in [key] (on this device). */
     fun learn(text: String, key: String) {

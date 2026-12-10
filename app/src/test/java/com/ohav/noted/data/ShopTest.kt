@@ -41,4 +41,14 @@ class ShopTest {
         assertEquals("cart", Shop.headingKey(BlockType.H3, Shop.put("", "shop", "cart")))
         assertEquals("", Shop.headingKey(BlockType.P, Shop.put("", "shop", "cart")))
     }
+
+    @Test fun typedQuantity() {
+        assertEquals("חלב" to "2", Shop.parse("2 חלב"))
+        assertEquals("חלב" to "", Shop.parse("1 חלב"))
+        assertEquals("עגבניות" to "1.5 ק״ג", Shop.parse("עגבניות 1.5 ק\"ג"))
+        assertEquals("במבה" to "3", Shop.parse("במבה x3"))
+        assertEquals("גבינה 5%" to "", Shop.parse("גבינה 5%"))
+        assertEquals("פלפל אדום" to "", Shop.parse("  פלפל   אדום "))
+        assertEquals("שמנת" to "250 גרם", Shop.parse("250 גרם שמנת"))
+    }
 }

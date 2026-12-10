@@ -630,39 +630,7 @@ fun CheckRow(text: String, done: Boolean, tick: Color, remind: String? = null, p
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Box(
-            Modifier
-                .padding(top = 1.dp)
-                .size(26.dp)
-                .graphicsLayer { scaleX = breathe.value; scaleY = breathe.value }
-                .drawBehind {
-                    val r = CornerRadius(9.dp.toPx())
-                    val bw = 2.2.dp.toPx()
-                    drawRoundRect(noteInk.copy(alpha = p), cornerRadius = r)
-                    drawRoundRect(
-                        lerp(noteInk.copy(alpha = .45f), noteInk, p),
-                        topLeft = Offset(bw / 2, bw / 2), size = Size(size.width - bw, size.height - bw),
-                        cornerRadius = CornerRadius(r.x - bw / 2), style = Stroke(bw),
-                    )
-                    // tick "M3.5 8.5l3 3 6-7" on a 16-unit box, centred, drawn in the card colour
-                    if (p > 0f) {
-                        val u = 1.dp.toPx()
-                        val o = (size.width - 16 * u) / 2
-                        val a = Offset(o + 3.5f * u, o + 8.5f * u)
-                        val b = Offset(o + 6.5f * u, o + 11.5f * u)
-                        val e = Offset(o + 12.5f * u, o + 4.5f * u)
-                        val l1 = hypot(3f, 3f)
-                        val l2 = hypot(6f, 7f)
-                        val drawn = (l1 + l2) * p
-                        val sw = 3 * u
-                        if (drawn <= l1) drawLine(tick, a, a + (b - a) * (drawn / l1), sw, StrokeCap.Round)
-                        else {
-                            drawLine(tick, a, b, sw, StrokeCap.Round)
-                            drawLine(tick, b, b + (e - b) * min(1f, (drawn - l1) / l2), sw, StrokeCap.Round)
-                        }
-                    }
-                },
-        )
+        TickBox(p, tick, Modifier.padding(top = 1.dp).size(26.dp).graphicsLayer { scaleX = breathe.value; scaleY = breathe.value })
         Text(
             text, style = t.note, color = lerp(c.noteInk, c.noteInk2, p),
             onTextLayout = { layout = it },
@@ -738,4 +706,39 @@ fun ProgressRing(done: Int, total: Int, modifier: Modifier = Modifier) {
             style = Noted.type.caption.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
         )
     }
+}
+
+/** The checklist box: fills with ink at [p] = 1 and draws its tick in [tick] (the card colour). */
+@Composable
+fun TickBox(p: Float, tick: Color, modifier: Modifier) {
+    val noteInk = Noted.colors.noteInk
+    Box(
+        modifier.drawBehind {
+            val r = CornerRadius(9.dp.toPx())
+            val bw = 2.2.dp.toPx()
+            drawRoundRect(noteInk.copy(alpha = p), cornerRadius = r)
+            drawRoundRect(
+                lerp(noteInk.copy(alpha = .45f), noteInk, p),
+                topLeft = Offset(bw / 2, bw / 2), size = Size(size.width - bw, size.height - bw),
+                cornerRadius = CornerRadius(r.x - bw / 2), style = Stroke(bw),
+            )
+            // tick "M3.5 8.5l3 3 6-7" on a 16-unit box, centred, drawn in the card colour
+            if (p > 0f) {
+                val u = 1.dp.toPx()
+                val o = (size.width - 16 * u) / 2
+                val a = Offset(o + 3.5f * u, o + 8.5f * u)
+                val b = Offset(o + 6.5f * u, o + 11.5f * u)
+                val e = Offset(o + 12.5f * u, o + 4.5f * u)
+                val l1 = hypot(3f, 3f)
+                val l2 = hypot(6f, 7f)
+                val drawn = (l1 + l2) * p
+                val sw = 3 * u
+                if (drawn <= l1) drawLine(tick, a, a + (b - a) * (drawn / l1), sw, StrokeCap.Round)
+                else {
+                    drawLine(tick, a, b, sw, StrokeCap.Round)
+                    drawLine(tick, b, b + (e - b) * min(1f, (drawn - l1) / l2), sw, StrokeCap.Round)
+                }
+            }
+        },
+    )
 }
