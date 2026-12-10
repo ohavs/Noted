@@ -1,6 +1,16 @@
 /* noted — the web app. Tokens (colours, radii, fonts) come from tokens.css, shared with the prototype. */
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
+/* scrollbars: a slim rounded thumb in the ink colour that thickens under the pointer and takes the
+   accent while dragged; no track, no arrows. (No scrollbar-width/-color on these elements — in
+   Chromium they switch the custom bar off.) Firefox gets the standard thin bar in the same colours. */
+::-webkit-scrollbar { width: 12px; height: 12px; background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--ink) 20%, transparent); border-radius: 99px; border: 4px solid transparent; background-clip: padding-box; min-height: 48px; }
+::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--ink) 34%, transparent); border-width: 3px; }
+::-webkit-scrollbar-thumb:active { background-color: var(--accent); border-width: 3px; }
+@supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 24%, transparent) transparent; } }
 body {
   background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.5;
   -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; overflow: hidden;
@@ -56,7 +66,7 @@ a { color: inherit; }
 #side { background: var(--bg); border-inline-end: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; padding: 22px 14px 14px; }
 .brand { display: flex; align-items: center; justify-content: space-between; padding: 0 12px 18px; }
 .brand-name { font-family: var(--font-display); font-weight: var(--display-weight); font-size: calc(34px * var(--display-scale)); color: var(--accent); letter-spacing: var(--display-tracking); line-height: 1; }
-#nav { flex: 1; overflow: auto; display: grid; align-content: start; gap: 2px; padding-bottom: 12px; scrollbar-width: thin; }
+#nav { flex: 1; overflow: auto; display: grid; align-content: start; gap: 2px; padding-bottom: 12px; }
 .nav-item { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 12px; border-radius: var(--r-sm); color: var(--ink-2); font-weight: 600; text-align: start; transition: background var(--dur-fast), color var(--dur-fast); }
 .nav-item i { font-size: 21px; }
 .nav-item:hover { background: var(--bg-2); color: var(--ink); }
@@ -227,7 +237,7 @@ mark[data-h="Red"] { background: #FF8A7A66; } mark[data-h="Orange"] { background
 .ink-dot[data-kind="h"][data-k="Red"] { background: #FF8A7A66; } .ink-dot[data-kind="h"][data-k="Orange"] { background: #FFC46B80; } .ink-dot[data-kind="h"][data-k="Green"] { background: #84D9A466; } .ink-dot[data-kind="h"][data-k="Blue"] { background: #8FB4FF66; } .ink-dot[data-kind="h"][data-k="Purple"] { background: #D7A2F566; }
 .ink-dot.none { color: var(--ink-2); }
 /* media in a note */
-.ed-imgs { flex: 1; display: flex; gap: 8px; overflow-x: auto; padding: 6px 0; scrollbar-width: thin; }
+.ed-imgs { flex: 1; display: flex; gap: 8px; overflow-x: auto; padding: 6px 0; }
 .ed-img-box { flex: none; height: 180px; border-radius: 18px; overflow: hidden; background: color-mix(in srgb, var(--note-ink) 8%, transparent); }
 .ed-img-box.missing { width: 140px; }
 .ed-img { height: 100%; width: auto; display: block; object-fit: cover; }

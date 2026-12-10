@@ -17,7 +17,7 @@ use tauri_plugin_updater::UpdaterExt;
 /// Every webview shares one WebView2 environment, so they all need the same browser arguments.
 /// No timer throttling: the main window lives hidden in the tray and still has to ring on time.
 pub const BROWSER_ARGS: &str =
-    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,IntensiveWakeUpThrottling,CalculateNativeWinOcclusion --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,IntensiveWakeUpThrottling,CalculateNativeWinOcclusion,FluentScrollbar,FluentOverlayScrollbar,OverlayScrollbar,msOverlayScrollbarWinStyle --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
 
 pub fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
