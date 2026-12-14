@@ -230,6 +230,23 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
                         kick()
                     }
             }
+            // earlier versions: up as they're kept; a tombstone deletes the cloud copy, then itself
+            launch {
+                primed.first { it }
+                val col = fs.collection("users").document(uid).collection("versions")
+                db.versions().observeUnsynced().debounce(1500).collect { list ->
+                    val (gone, fresh) = list.partition { it.why == com.ohav.noted.data.Why.GONE }
+                    // not awaited: offline, Firestore keeps the writes and sends them later
+                    fresh.forEach { v ->
+                        if (v.blocks.length + v.title.length < 700_000) col.document(v.id).set(
+                            mapOf("noteId" to v.noteId, "at" to v.at, "title" to v.title, "blocks" to v.blocks, "why" to v.why),
+                        )
+                    }
+                    gone.forEach { col.document(it.id).delete() }
+                    if (fresh.isNotEmpty()) db.versions().markSynced(fresh.map { it.id })
+                    if (gone.isNotEmpty()) db.versions().delete(gone.map { it.id })
+                }
+            }
             launch {
                 primed.first { it }
                 mediaKick.receiveAsFlow().debounce(1500).collect { runCatching { media(uid) } }
@@ -301,6 +318,25 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
         }
     }
 
+    private val versions get() = (ctx.applicationContext as com.ohav.noted.NotedApp).notes.versions
+
+    /** Versions of [noteId] kept on my other devices (the history sheet asks when it opens). */
+    suspend fun fetchVersions(noteId: String) {
+        val uid = account.user.value?.uid ?: return
+        if (!account.available) return
+        val docs = runCatching {
+            FirebaseFirestore.getInstance().collection("users").document(uid).collection("versions")
+                .whereEqualTo("noteId", noteId).get().await()
+        }.getOrNull() ?: return
+        versions.absorb(docs.documents.mapNotNull { d ->
+            com.ohav.noted.data.NoteVersionEntity(
+                d.id, noteId, d.getLong("at") ?: return@mapNotNull null,
+                d.getString("title").orEmpty(), d.getString("blocks") ?: return@mapNotNull null,
+                d.getString("why") ?: com.ohav.noted.data.Why.SESSION,
+            )
+        })
+    }
+
     /** The cloud already has this note (it can be shared). */
     suspend fun inCloud(id: String): Boolean = mutex.withLock { noteShadows[id]?.let { !it.gone } == true }
 
@@ -330,6 +366,10 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
                         }
                         else -> merge(base?.takeUnless { it.gone }, local, r)
                     }.copy(share = r.share(uid).encode())
+                    // someone else's change about to replace what's here: keep what's here first
+                    if (local != null && (merged.title != local.title || merged.blocks != local.blocks)) {
+                        versions.beforeWrite(local, merged.title, Blocks.parse(merged.blocks), com.ohav.noted.data.VersionRules.Source.SYNC)
+                    }
                     if (merged != local) notes.upsert(merged)
                 }
                 dao.putShadow(ShadowEntity("n:${d.id}", r.encode()))

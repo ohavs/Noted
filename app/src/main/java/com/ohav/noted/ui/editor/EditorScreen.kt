@@ -565,6 +565,10 @@ fun EditorHost(app: NotedApp, nav: EditorNav, toasts: ToastState) {
                     if (ok) state.revertAll()
                 }
             }
+            SheetRow(Ph.ClockCounterClockwise, "גרסאות קודמות") {
+                overlays.sheet.close()
+                scope.launch { delay(180); openHistory(app, overlays, toasts, scope, state) }
+            }
             SheetRow(Ph.Trash, "העברה לסל", danger = true, last = true) {
                 overlays.sheet.close()
                 app.scope.launch { app.notes.trash(listOf(n.id)) }

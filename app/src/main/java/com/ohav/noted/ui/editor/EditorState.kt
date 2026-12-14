@@ -196,6 +196,30 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
         restore(original)
     }
 
+    /** An earlier version, whole (one undo step). */
+    fun restoreVersion(t: String, list: List<Block>) {
+        record(true)
+        restore(Snap(t, list, null, 0))
+    }
+
+    /**
+     * One row of an earlier version ([from]) back: its old content if the row is still here, else
+     * re-inserted under the nearest row that came before it there (or above the nearest after it).
+     */
+    fun restoreRow(b: Block, from: List<Block>) {
+        record(true)
+        val here = blocks.firstOrNull { it.id == b.id }
+        if (here != null) here.update(b)
+        else {
+            val k = from.indexOfFirst { it.id == b.id }
+            val before = (k - 1 downTo 0).firstNotNullOfOrNull { j -> indexOf(from[j].id).takeIf { it >= 0 } }
+            val after = (k + 1 until from.size).firstNotNullOfOrNull { j -> indexOf(from[j].id).takeIf { it >= 0 } }
+            blocks.add(before?.plus(1) ?: after ?: blocks.size, EdBlock.of(b))
+        }
+        arrivals[b.id] = Arrival(fresh = here == null)
+        changed()
+    }
+
     /** One outside change to a row; a new instance each time, so the row replays its cue. */
     class Arrival(val fresh: Boolean)
 

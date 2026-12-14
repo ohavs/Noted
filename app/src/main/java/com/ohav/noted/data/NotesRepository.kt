@@ -8,6 +8,7 @@ import java.util.UUID
 
 class NotesRepository(private val db: NotedDatabase) {
     private val dao: NoteDao = db.notes()
+    val versions = Versions(db)
     val notes: Flow<List<NoteEntity>> = dao.observeActive()
     val categories: Flow<List<CategoryEntity>> = dao.observeCategories()
     val trashed: Flow<List<NoteEntity>> = dao.observeTrashed()
@@ -18,6 +19,9 @@ class NotesRepository(private val db: NotedDatabase) {
     /** Every media file the notes other than [except] still point at. */
     suspend fun filesInUse(except: Set<String>): Set<String> =
         dao.all().filter { it.id !in except }.flatMapTo(HashSet()) { n -> Blocks.parse(n.blocks).flatMap { MediaExtra.files(it) } }
+
+    /** Every note on the device, binned ones too. */
+    suspend fun allIds(): Set<String> = dao.all().mapTo(HashSet()) { it.id }
 
     suspend fun create(categoryId: String, color: NoteColor, title: String = "", blocks: List<Block> = emptyList()): NoteEntity {
         val now = System.currentTimeMillis()
@@ -49,7 +53,10 @@ class NotesRepository(private val db: NotedDatabase) {
     }?.id ?: categoriesFirst()
 
     /** Editor autosave: title + blocks in one write. */
-    suspend fun save(id: String, title: String, blocks: List<Block>) = dao.setContent(id, title, Blocks.serialize(blocks), now())
+    suspend fun save(id: String, title: String, blocks: List<Block>) = db.withTransaction {
+        dao.get(id)?.let { versions.beforeWrite(it, title, blocks, VersionRules.Source.EDIT) }
+        dao.setContent(id, title, Blocks.serialize(blocks), now())
+    }
 
     /**
      * Editor save: applies what the editor changed since [base] onto whatever is stored now
@@ -61,7 +68,10 @@ class NotesRepository(private val db: NotedDatabase) {
             val stored = Blocks.parse(cur.blocks)
             val t = Merge.pick(base.first, title, cur.title)
             val b = Merge.blocks(base.second, blocks, stored)
-            if (t != cur.title || b != stored) dao.setContent(id, t, Blocks.serialize(b), now())
+            if (t != cur.title || b != stored) {
+                versions.beforeWrite(cur, t, b, VersionRules.Source.EDIT)
+                dao.setContent(id, t, Blocks.serialize(b), now())
+            }
             t to b
         }
 

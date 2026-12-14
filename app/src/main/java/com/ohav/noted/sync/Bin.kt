@@ -30,7 +30,7 @@ class Bin(
     suspend fun purge(ids: List<String>) {
         if (ids.isEmpty()) return
         val gone = ids.mapNotNull { notes.get(it) }
-        val keep = notes.filesInUse(except = ids.toSet())
+        val keep = notes.filesInUse(except = ids.toSet()) + notes.versions.files(exceptNotes = ids.toSet())
         val uid = account.user.value?.uid
         val storage = if (account.available && uid != null) runCatching { FirebaseStorage.getInstance() }.getOrNull() else null
         for (n in gone) {
@@ -43,7 +43,8 @@ class Bin(
             if (!sh.isOwner && sh.folder.isNotEmpty() && uid != null && account.available) {
                 runCatching { FirebaseFirestore.getInstance().collection("notes").document(n.id).update("u.$uid.purged", true) }
             }
-            val files = Blocks.parse(n.blocks).flatMap { MediaExtra.files(it) }.filter { it !in keep }
+            val files = (Blocks.parse(n.blocks).flatMap { MediaExtra.files(it) } + notes.versions.filesOf(listOf(n.id))).distinct().filter { it !in keep }
+            notes.versions.dropNotes(listOf(n.id))
             sync.discard(n.id)
             withContext(Dispatchers.IO) { files.forEach { Media.file(ctx, it).delete() } }
             // not awaited: offline, the delete waits like any other write; others' uploads stay (rules)

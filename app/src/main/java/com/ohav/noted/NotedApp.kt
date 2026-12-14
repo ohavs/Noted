@@ -69,7 +69,10 @@ class NotedApp : Application() {
         // the bin keeps a note 30 days; then media files no note (nor the cloud's copy of one) points at
         scope.launch {
             bin.sweep()
+            // earlier versions age out (60 days, thinning as they go); a note gone for good takes its own
+            runCatching { notes.versions.thin(notes.allIds()) }
             val keep = HashSet(notes.filesInUse(except = emptySet()))
+            keep += notes.versions.files()
             db.sync().shadows().forEach { keep += com.ohav.noted.data.Media.namesIn(it.json) }
             val gone = com.ohav.noted.data.Media.sweep(this@NotedApp, keep)
             gone.chunked(500).forEach { db.sync().dropMedia(it) }
