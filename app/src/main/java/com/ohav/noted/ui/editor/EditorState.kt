@@ -370,7 +370,15 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
 
     // ---- toolbar actions ------------------------------------------------------------------
 
-    fun toggleCheck(b: EdBlock) { record(true); b.done = !b.done; changed(); sinking = b.id to ++sinks; unsunk = b.id }
+    fun toggleCheck(b: EdBlock) {
+        record(true)
+        // remember where it stood: unticked before leaving the note, it goes back there
+        if (!b.done) seats[b.id] = blocks.mapIndexed { k, x -> x.id to k }.toMap()
+        b.done = !b.done; changed(); sinking = b.id to ++sinks; unsunk = b.id
+    }
+
+    /** Per row ticked in this session: every row's position at that moment (ids → index). */
+    private val seats = HashMap<String, Map<String, Int>>()
 
     /** A tick whose sink hasn't played yet (the editor closing within the pause): applied before the last save. */
     private var unsunk: String? = null
@@ -386,7 +394,8 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
         if (unsunk == id) unsunk = null
         if (shop) return arrangeShop().also { if (it) changed() }
         val now = blocks.toList()
-        val out = com.ohav.noted.data.sinkChecked(now, indexOf(id), { it.type == BlockType.Check }, { it.indent }, { it.done })
+        val seat = seats[id]
+        val out = com.ohav.noted.data.sinkChecked(now, indexOf(id), { it.type == BlockType.Check }, { it.indent }, { it.done }, seat?.let { m -> { b: EdBlock -> m[b.id] } })
         if (out === now) return false
         out.forEachIndexed { k, b -> if (blocks[k] !== b) blocks[k] = b }
         changed()

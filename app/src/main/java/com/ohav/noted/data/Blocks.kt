@@ -61,8 +61,10 @@ object Blocks {
  * A ticked checklist row sinks to the bottom of its list; unticked, it rises back above the done ones.
  * The list = the run of checklist rows around [i] at its indent (deeper rows travel with their parent).
  * [list] already holds the new state of row [i]. Shared by the repository, the editor and (copied) the watch.
+ * [seat]: where rows stood when row [i] was ticked (lower = higher up; null = unknown). Unticked with one,
+ * the row goes back above the open row that was below it then, instead of to the end of the open rows.
  */
-fun <T> sinkChecked(list: List<T>, i: Int, isCheck: (T) -> Boolean, indent: (T) -> Int, done: (T) -> Boolean): List<T> {
+fun <T> sinkChecked(list: List<T>, i: Int, isCheck: (T) -> Boolean, indent: (T) -> Int, done: (T) -> Boolean, seat: ((T) -> Int?)? = null): List<T> {
     if (i !in list.indices || !isCheck(list[i])) return list
     val lvl = indent(list[i])
     var s = i
@@ -80,7 +82,15 @@ fun <T> sinkChecked(list: List<T>, i: Int, isCheck: (T) -> Boolean, indent: (T) 
     }
     val mine = units.firstOrNull { i in it } ?: return list
     val others = units.filter { it != mine }
-    val at = if (done(list[i])) others.size else others.indexOfFirst { done(list[it.first]) }.let { if (it < 0) others.size else it }
+    val open = others.indexOfFirst { done(list[it.first]) }.let { if (it < 0) others.size else it }
+    val mySeat = seat?.invoke(list[i])
+    val at = when {
+        done(list[i]) -> others.size
+        // right above the first open row that stood below it then (rows added since have no seat)
+        mySeat != null -> (0 until open).firstOrNull { k -> seat(list[others[k].first])?.let { it > mySeat } == true }
+            ?: (0 until open).lastOrNull { k -> seat(list[others[k].first]) != null }?.plus(1) ?: open
+        else -> open
+    }
     val ordered = others.toMutableList().apply { add(at, mine) }
     if (ordered == units) return list
     return list.subList(0, s) + head.map { list[it] } + ordered.flatMap { r -> r.map { list[it] } } + list.subList(e + 1, list.size)

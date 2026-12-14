@@ -21,4 +21,26 @@ class SinkTest {
         val l = listOf(c("a"), c("b", true))
         assertEquals(l, l.settleChecked())
     }
+
+    private fun seatSink(l: List<Block>, id: String, seat: Map<String, Int>) =
+        sinkChecked(l, l.indexOfFirst { it.id == id }, { it.type == BlockType.Check }, { it.indent }, { it.done }) { seat[it.id] }
+
+    @Test fun untickedReturnsToItsSeat() {
+        // a b c d, b ticked (sank to the end), then unticked in the same session
+        val seat = mapOf("a" to 0, "b" to 1, "c" to 2, "d" to 3)
+        val l = listOf(c("a"), c("c"), c("d"), c("b"))
+        assertEquals("a b c d", ids(seatSink(l, "b", seat)))
+    }
+
+    @Test fun untickedFirstRowGoesBackToTop() {
+        val seat = mapOf("a" to 0, "b" to 1, "c" to 2)
+        assertEquals("a b c", ids(seatSink(listOf(c("b"), c("c"), c("a")), "a", seat)))
+    }
+
+    @Test fun seatSkipsRowsAddedOrTickedSince() {
+        // a b c, b ticked; then a ticked too and n added: b goes back above c, below the new row
+        val seat = mapOf("a" to 0, "b" to 1, "c" to 2)
+        val l = listOf(c("n"), c("c"), c("b"), c("a", true))
+        assertEquals("n b c a", ids(seatSink(l, "b", seat)))
+    }
 }
