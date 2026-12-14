@@ -53,6 +53,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.layout.onSizeChanged
@@ -156,7 +157,7 @@ fun SheetHost(state: SheetState) {
     // the sheet follows the finger: down = toward closed, past open = a little give
     fun pull(dy: Float, clamp: Boolean = false) {
         scope.launch {
-            var v = p.value - dy / h
+            var v = (p.value - dy / h).coerceAtLeast(0f)
             if (v > 1f) v = if (clamp) 1f else 1f + (v - 1f) * .15f
             p.snapTo(v)
         }
@@ -167,17 +168,20 @@ fun SheetHost(state: SheetState) {
     }
     val drag = rememberDraggableState { dy -> pull(dy) }
     // anywhere in the body: a downward drag the content can't scroll (already at its top) pulls the sheet;
-    // dragging back up first returns the sheet before the content scrolls
+    // dragging back up first returns the sheet before the content scrolls.
+    // Only a finger on the body counts: bringIntoView also scrolls as "UserInput", and a reveal that
+    // can't scroll (content at its top) used to move the sheet instead, forever — the app froze.
     val body = remember {
         object : NestedScrollConnection {
+            var touching = false
             var pulled = false // this gesture moved the sheet (not merely caught it opening)
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source != NestedScrollSource.UserInput || available.y >= 0f || !pulled || p.value >= 1f) return Offset.Zero
+                if (!touching || source != NestedScrollSource.UserInput || available.y >= 0f || !pulled || p.value >= 1f) return Offset.Zero
                 pull(available.y, clamp = true)
                 return Offset(0f, available.y)
             }
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+                if (!touching || source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
                 pulled = true
                 pull(available.y)
                 return Offset(0f, available.y)
@@ -225,7 +229,17 @@ fun SheetHost(state: SheetState) {
             val footer = state.footer
             val scroll = rememberScrollState()
             val viewport = remember { mutableIntStateOf(0) }
-            Column(Modifier.weight(1f, fill = false).onSizeChanged { viewport.intValue = it.height }.nestedScroll(body).verticalScroll(scroll).padding(horizontal = 20.dp)) {
+            Column(
+                Modifier.weight(1f, fill = false).onSizeChanged { viewport.intValue = it.height }
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val e = awaitPointerEvent(PointerEventPass.Initial)
+                                body.touching = e.changes.any { it.pressed }
+                            }
+                        }
+                    }
+                    .nestedScroll(body).verticalScroll(scroll).padding(horizontal = 20.dp)) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalSheetViewport provides viewport) { content() }
             }
             if (footer != null) {
