@@ -441,3 +441,15 @@ mark[data-h="Red"] { background: #FF8A7A66; } mark[data-h="Orange"] { background
 .qr-steps b { color: var(--ink); }
 .qr-state { margin: 0; min-height: 1.5em; font-weight: 700; color: var(--accent); }
 .gate-alt { height: 44px; font-size: 15px; margin-top: 2px; }
+/* a new note whose title is already taken: a quiet card that leads to the existing one */
+.ed-twin:empty { display: none; }
+.twin { display: flex; align-items: center; gap: 4px; margin: 4px 0 12px; padding: 4px; border-radius: var(--r-md); background: color-mix(in srgb, var(--note-ink) 7%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--note-ink) 10%, transparent); }
+.twin-go { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: calc(var(--r-md) - 4px); text-align: start; color: var(--note-ink); }
+.twin-go:hover { background: color-mix(in srgb, var(--note-ink) 6%, transparent); }
+.twin-ico { flex: none; width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; background: color-mix(in srgb, var(--note-ink) 12%, transparent); color: var(--note-ink); font-size: 17px; }
+.twin-txt { flex: 1; min-width: 0; display: grid; line-height: 1.25; }
+.twin-txt small { font-size: 12px; font-weight: 700; color: var(--note-ink-2); }
+.twin-txt b { font-size: 15px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.twin-go > .ph { flex: none; color: var(--note-ink-2); font-size: 16px; }
+.twin-x { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: var(--note-ink-2); font-size: 15px; }
+.twin-x:hover { background: color-mix(in srgb, var(--note-ink) 9%, transparent); color: var(--note-ink); }

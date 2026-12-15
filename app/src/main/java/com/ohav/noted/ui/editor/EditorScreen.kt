@@ -164,6 +164,7 @@ import com.ohav.noted.ui.home.NoteCard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlin.math.min
@@ -329,6 +330,47 @@ fun EditorHost(app: NotedApp, nav: EditorNav, toasts: ToastState) {
             // recording / camera / reminder take the screen: no keyboard under them
             Start.VOICE, Start.CAMERA, Start.REMIND -> Unit
             else -> if (nav.fresh || state.isEmpty) runCatching { state.titleFocus.requestFocus() }
+        }
+    }
+    // the caret went on to another line: a list row left there empty goes
+    LaunchedEffect(state) {
+        var last: String? = null
+        snapshotFlow { state.focused }.collect { now ->
+            if (now == null) return@collect
+            val prev = last
+            last = now
+            if (prev != null && prev != now) state.dropIfEmpty(prev)
+        }
+    }
+    // a new note getting a title that's already taken: offer the note that has it
+    var twinOff by remember(n.id) { mutableStateOf<String?>(null) }
+    val twin by produceState<NoteEntity?>(null, n.id) {
+        if (!nav.fresh || state.readOnly) return@produceState
+        combine(
+            snapshotFlow { Triple(state.title.text, state.blocks.all { it.type in TEXT_TYPES && it.text.isBlank() }, twinOff) },
+            app.notes.notes,
+        ) { (t, blank, off), list ->
+            if (!blank || state.shop || Twins.norm(t) == off) null else Twins.of(t, n.id, list) { app.privacy.locked(it) }
+        }.distinctUntilChanged { a, b -> a?.id == b?.id && a?.title == b?.title }.collect { value = it }
+    }
+    /** Go to the note that already has this title; the new one was only its copy and goes. */
+    fun jumpTo(t: NoteEntity) {
+        if (nav.closing) return
+        nav.closing = true
+        keyboard?.hide()
+        focus.clearFocus(force = true)
+        nav.toCard = false
+        state.discarded = true
+        app.scope.launch {
+            if (app.reminders.get(n.id) != null || app.places.reminder(n.id) != null) {
+                val (title, blocks) = state.content()
+                app.notes.saveMerged(n.id, state.base, title, blocks)
+            } else app.sync.discard(n.id)
+        }
+        scope.launch {
+            nav.p.animateTo(0f, Motion.glide(0.002f))
+            nav.finish()
+            nav.open(t, nav.cardRect?.invoke(t.id))
         }
     }
     fun remindAt(blockId: String, line: String?, place: Boolean) {
@@ -676,6 +718,7 @@ fun EditorHost(app: NotedApp, nav: EditorNav, toasts: ToastState) {
                         onRelease = { open, v -> nav.letGo(open, v) },
                         toasts = toasts,
                         catLine = { if (nav.askCat && live?.shareInfo?.readOnly != true) CategoryLine(tree, live?.categoryId ?: n.categoryId, ::moveTo) },
+                        twinLine = { TwinCard(twin, ::jumpTo) { twinOff = Twins.norm(state.title.text) } },
                         createdAt = n.createdAt,
                     )
                 }
@@ -747,6 +790,7 @@ private fun EditorPage(
     onRelease: (open: Boolean, velocity: Float) -> Unit,
     toasts: ToastState,
     catLine: @Composable () -> Unit = {},
+    twinLine: @Composable () -> Unit = {},
     createdAt: Long = 0L,
 ) {
     val c = Noted.colors
@@ -853,6 +897,7 @@ private fun EditorPage(
                 val head: @Composable () -> Unit = {
                     if (createdAt > 0L) CreatedLine(createdAt)
                     TitleField(state)
+                    twinLine()
                     if (state.readOnly) {
                         val owner = state.share.ownerMember
                         NoteReminderChip(Ph.Eye, "צפייה בלבד" + (owner?.let { " · של ${it.first}" } ?: "")) { onShare() }

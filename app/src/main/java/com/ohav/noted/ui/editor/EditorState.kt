@@ -572,6 +572,19 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
         return true
     }
 
+    /**
+     * The caret moved on from [id] to another line: a list row, heading or quote left there empty
+     * goes (like [prune] does on leaving). Recorded, so undo brings it back.
+     */
+    fun dropIfEmpty(id: String) {
+        if (readOnly || shop || focused == id) return
+        val b = blocks.firstOrNull { it.id == id } ?: return
+        if (b.type !in PRUNED || b.text.isNotBlank() || blocks.count { it.type in TEXT_TYPES } < 2) return
+        record(true)
+        blocks.remove(b)
+        changed()
+    }
+
     /** [focusNear]: move the caret to the neighbour (off for the ×, so the keyboard doesn't pop up). */
     fun delete(id: String, focusNear: Boolean = true) {
         val i = indexOf(id).takeIf { it >= 0 } ?: return

@@ -14,7 +14,7 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && ed && !document.querySelector('#overlay .layer:not(.ed-layer)')) { e.preventDefault(); closeEditor(); }
 });
 
-export function openEditor(id, from, { fresh = false } = {}) {
+export function openEditor(id, from, { fresh = false, replace = false } = {}) {
   if (ed) closeEditor();
   const n = S.notes.get(id);
   if (!n && !fresh) return;
@@ -34,7 +34,7 @@ export function openEditor(id, from, { fresh = false } = {}) {
   };
   wait();
   S.listeners.add(onRemote);
-  history.pushState({ editor: id }, '', location.pathname);
+  if (replace) history.replaceState({ editor: id }, '', location.pathname); else history.pushState({ editor: id }, '', location.pathname);
   addEventListener('popstate', onPop);
 }
 
@@ -67,6 +67,7 @@ export async function closeEditor({ fromHistory = false } = {}) {
   S.listeners.delete(onRemote);
   removeEventListener('popstate', onPop);
   if (!fromHistory && history.state?.editor) history.back();
+  dropEmptyLists(e);
   await flush(e).catch(() => {});
   const n = S.notes.get(e.id);
   // a new note closed with nothing in it is gone, like in the app
@@ -99,6 +100,7 @@ function build() {
     ),
     h('div.ed-scroll',
       h('div.ed-title', { contenteditable: readOnly ? 'false' : 'true', 'data-ph': 'כותרת', spellcheck: 'true', on: { input: onTitle, keydown: titleKeys }, html: esc(clean(n.title)) }),
+      readOnly || !ed.fresh ? null : h('div.ed-twin'),
       h('div.ed-meta', rem ? reminderChip(rem) : null, prem ? placeChip(prem) : null, peopleLine(n), h('span.ed-when', n.updatedAt ? 'נערך ' + fmtRel(n.updatedAt) : '')),
       h('div.ed-blocks', ...ed.blocks.map(row)),
       h('div.ed-tail', { on: { click: tailClick } }),
@@ -134,13 +136,12 @@ function row(b) {
     const t = h('div.ed-text', {
       contenteditable: ed.readOnly ? 'false' : 'true', spellcheck: 'true', 'data-ph': b === ed.blocks[0] && b.type === 'P' ? 'כותבים…' : '',
       html: toHTML(clean(b.text), b.spans),
-      on: { input: () => onInput(b, t), keydown: (e) => keys(e, b, t), focus: () => { ed.focusId = b.id; }, blur: () => { if (ed?.focusId === b.id) ed.focusId = null; }, paste: (e) => paste(e, b, t) },
+      on: { input: () => onInput(b, t), keydown: (e) => keys(e, b, t), focus: () => { ed.focusId = b.id; }, blur: () => { if (ed?.focusId === b.id) ed.focusId = null; leftRow(b); }, paste: (e) => paste(e, b, t) },
     });
     r.append(t);
     // a ticked line offers its own × (always visible, also on touch where row-tools stay hidden)
     if (b.type === 'Check' && !ed.readOnly) r.append(h('button.done-x.press', { 'aria-label': 'מחיקת השורה', 'data-scale': '.8', on: { click: () => removeBlock(b, true) } }, icon('x')));
     if (!ed.readOnly) r.append(h('div.row-tools',
-      b.type === 'Check' ? h('button.row-tool.press', { 'aria-label': 'תזכורת לשורה', title: 'תזכורת לשורה', on: { click: () => openReminder(ed.n.id, b.id, b.text) } }, icon(S.reminders.get(remId(ed.n.id, b.id)) ? 'bell-ringing' : 'bell', !!S.reminders.get(remId(ed.n.id, b.id)))) : null,
       h('button.row-tool.press', { 'aria-label': 'מחיקת השורה', title: 'מחיקת השורה', on: { click: () => removeBlock(b, true) } }, icon('x')),
     ));
     const rr = S.reminders.get(remId(ed.n.id, b.id));
@@ -236,13 +237,99 @@ const textEl = (id) => ed?.panel.querySelector(`.ed-row[data-id="${id}"] .ed-tex
 const blockOf = (id) => ed.blocks.find((b) => b.id === id);
 const current = () => (ed.focusId ? blockOf(ed.focusId) : null);
 
-function onTitle(e) { ed.title = e.target.innerText.replace(/\n/g, ' '); ed.titleDirty = true; schedule(); }
+function onTitle(e) { ed.title = e.target.innerText.replace(/\n/g, ' '); ed.titleDirty = true; schedule(); dupCheck(); }
+
+// ------------------------------------------------------------------ a new note with a title that's already taken
+
+const norm = (t) => clean(t || '').normalize('NFKD').replace(/[\u0591-\u05C7\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+function lev(a, b) {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+/** Another live note whose title is the same as, or close enough to, [title]. */
+export function twinOf(title, selfId) {
+  const a = norm(title);
+  if (a.length < 2) return null;
+  let best = null, bestD = Infinity;
+  for (const n of S.notes.values()) {
+    if (n.id === selfId || n.trashedAt) continue;
+    const b = norm(n.title);
+    if (!b) continue;
+    let d = a === b ? 0 : Infinity;
+    if (d && a.length >= 4 && b.length >= 4) {
+      const k = lev(a, b);
+      if (k <= Math.max(1, Math.floor(Math.max(a.length, b.length) / 5))) d = k;
+    }
+    if (d < bestD) { best = n; bestD = d; }
+  }
+  return best;
+}
+const bodyBlank = () => ed.blocks.every((b) => TEXT_TYPES.has(b.type) && !clean(b.text).trim());
+function dupCheck() {
+  if (!ed?.fresh || ed.readOnly) return;
+  const box = $('.ed-twin', ed.panel);
+  if (!box) return;
+  const t = ed.twinOff === norm(ed.title) ? null : bodyBlank() ? twinOf(ed.title, ed.id) : null;
+  if ((t?.id || '') === box.dataset.id) return;
+  box.dataset.id = t?.id || '';
+  if (!t) { if (box.firstChild) animate(box, [{ opacity: 1 }, { opacity: 0 }], 'glide', { duration: 140 }).finished.then(() => { if (!box.dataset.id) box.replaceChildren(); }).catch(() => {}); return; }
+  const go = h('button.twin-go.press', { 'data-scale': '.98', on: { click: () => jumpToTwin(t.id) } },
+    h('span.twin-ico', icon('copy-simple', true)),
+    h('span.twin-txt', h('small', 'כבר יש פתק כזה'), h('b', clean(t.title))),
+    icon('caret-left'));
+  const x = h('button.twin-x.press', { 'aria-label': 'להמשיך בפתק חדש', title: 'להמשיך בפתק חדש', 'data-scale': '.8', on: { click: () => { ed.twinOff = norm(ed.title); haptic('light'); dupCheck(); } } }, icon('x'));
+  box.replaceChildren(h('div.twin', go, x));
+  haptic('tick');
+  animate(box, [{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], 'touch');
+}
+async function jumpToTwin(id) {
+  if (!ed) return;
+  const e = ed;
+  haptic('confirm');
+  const card = document.querySelector(`.card[data-id="${id}"]`)?.getBoundingClientRect();
+  // the new note was only a second copy: nothing of it is kept
+  clearTimeout(e.timer); e.dirty.clear(); e.removed.clear(); e.titleDirty = false; e.fresh = false;
+  // its history entry is taken over by the note it leads to
+  await closeEditor({ fromHistory: true });
+  const n = S.notes.get(e.id);
+  if (n) deleteForever(n).catch(() => {});
+  openEditor(id, card, { replace: true });
+}
+
+/** A list line left empty (focus moved to another line, or out of the note) goes away. */
+const LISTS = new Set(['Bullet', 'Num', 'Check']);
+function leftRow(b) {
+  const e = ed;
+  setTimeout(() => {
+    if (!e || ed !== e || e.readOnly || !document.hasFocus()) return;
+    if (!LISTS.has(b.type) || clean(b.text).trim() || !e.blocks.includes(b) || e.focusId === b.id) return;
+    if (S.reminders.get(remId(e.n.id, b.id)) || S.placeRems.get(remId(e.n.id, b.id))) return;
+    if (e.blocks.filter((x) => TEXT_TYPES.has(x.type)).length < 2) return;
+    removeBlock(b, false);
+  }, 0);
+}
+function dropEmptyLists(e) {
+  if (e.readOnly) return;
+  for (const b of [...e.blocks]) {
+    if (!LISTS.has(b.type) || clean(b.text).trim()) continue;
+    if (S.reminders.get(remId(e.n.id, b.id)) || S.placeRems.get(remId(e.n.id, b.id))) continue;
+    e.blocks.splice(e.blocks.indexOf(b), 1);
+    e.dirty.delete(b.id);
+    if (e.saved.has(b.id)) e.removed.add(b.id);
+  }
+}
 function titleKeys(e) {
   if (e.key === 'Enter') { e.preventDefault(); const f = ed.blocks.find((b) => TEXT_TYPES.has(b.type)); if (f) focusBlock(f.id, 0); }
 }
 
 function onInput(b, el) {
   const { text, spans } = fromDOM(el);
+  if (ed.fresh) queueMicrotask(dupCheck);
   // markdown-ish starts: "- " "* " "[] " "1. " "# " "## " "> "
   if (b.type === 'P') {
     const m = /^(- |\* |\[\] |\[ \] |1\. |# |## |> )/.exec(text);
