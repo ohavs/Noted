@@ -804,6 +804,8 @@ private fun EditorPage(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val remindNow = LocalRemind.current
+    val focusNow = LocalFocusManager.current
+    val keyboardNow = LocalSoftwareKeyboardController.current
     // opened from the quick-create widget: start what was asked for once the page has grown in
     LaunchedEffect(state) {
         val start = nav.start ?: return@LaunchedEffect
@@ -833,6 +835,9 @@ private fun EditorPage(
 
     fun blockMenu(id: String) {
         haptics.light()
+        // the sheet takes over: no keyboard under it, no caret handle floating over it
+        keyboardNow?.hide()
+        focusNow.clearFocus(force = true)
         val kind = state.blocks.firstOrNull { it.id == id }?.type
         overlays.sheet.show(if (kind != null && kind in TEXT_TYPES) "שורה" else "בלוק") {
             val blk = state.blocks.firstOrNull { it.id == id }
