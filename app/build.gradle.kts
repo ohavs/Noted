@@ -118,3 +118,9 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.test:core:1.6.1")
 }
+
+// the widget probe (Robolectric) only runs from widget-probe.yml: left in, its runner downloads
+// android-all before the test can skip itself, and a network hiccup fails the release build
+tasks.withType<Test>().configureEach {
+    if (System.getenv("WIDGET_PROBE") != "1") exclude("**/WidgetProbeTest*")
+}
