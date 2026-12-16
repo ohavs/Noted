@@ -16,6 +16,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import com.ohav.noted.design.Shapes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -126,6 +137,21 @@ class MediaHost(
 
     /** Camera or gallery for line [id]'s picture. */
     fun linePic(id: String, camera: Boolean) { lineTarget = id; if (camera) launchCamera() else launchGallery() }
+
+    /** Something image-like is on the clipboard (only its description is read: no "pasted" notice yet). */
+    fun clipHasImage(): Boolean {
+        val d = ctx.getSystemService(android.content.ClipboardManager::class.java)?.primaryClipDescription ?: return false
+        return (0 until d.mimeTypeCount).any { d.getMimeType(it).startsWith("image/") }
+    }
+
+    /** The clipboard's picture onto line [id]. */
+    fun linePaste(id: String) {
+        val clip = runCatching { ctx.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip }.getOrNull()
+        val uri = clip?.let { c -> (0 until c.itemCount).firstNotNullOfOrNull { c.getItemAt(it).uri } }
+        if (uri == null) { toasts.show("אין תמונה בלוח", Ph.Image); return }
+        lineTarget = id
+        addUris(listOf(uri), doc = false)
+    }
 
     fun gallery() { mark(); launchGallery() }
     fun camera() { mark(); launchCamera() }
@@ -255,13 +281,43 @@ fun MediaHost.imageSheet(overlays: com.ohav.noted.design.Overlays) {
     }
 }
 
-/** "To this line": camera / gallery for [line]'s own small picture. */
+/** "To this line": camera / gallery / clipboard for [line]'s own small picture. */
 @Composable
 fun LinePicRows(host: MediaHost, overlays: com.ohav.noted.design.Overlays, line: EdBlock) {
     val name = line.text.trim().replace('\n', ' ').let { if (it.length > 22) it.take(21) + "…" else it }
-    Text("לשורה ״$name״ — תמונה קטנה בסוף השורה", style = Noted.type.section, color = Noted.colors.ink3, modifier = Modifier.padding(bottom = 6.dp))
-    SheetRow(Ph.Camera, "צילום לשורה") { overlays.sheet.close(); host.linePic(line.id, camera = true) }
-    SheetRow(Ph.Images, "מהגלריה לשורה", last = true) { overlays.sheet.close(); host.linePic(line.id, camera = false) }
+    Text("לשורה ״$name״ — תמונה קטנה בסוף השורה", style = Noted.type.section, color = Noted.colors.ink3, modifier = Modifier.padding(bottom = 10.dp))
+    LinePicTiles(host, overlays, line.id, Modifier.padding(bottom = 6.dp))
+}
+
+/**
+ * Three tiles for a line's picture: camera, gallery and — when the clipboard holds an image —
+ * paste. The clipboard one leads, in the accent, since it's the one just asked for.
+ */
+@Composable
+fun LinePicTiles(host: MediaHost, overlays: com.ohav.noted.design.Overlays, id: String, modifier: Modifier = Modifier) {
+    val clip = remember { host.clipHasImage() }
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (clip) PicTile(Ph.ClipboardText, "הדבקה", lead = true) { overlays.sheet.close(); host.linePaste(id) }
+        PicTile(Ph.Camera, "צילום", lead = false) { overlays.sheet.close(); host.linePic(id, camera = true) }
+        PicTile(Ph.Images, "גלריה", lead = false) { overlays.sheet.close(); host.linePic(id, camera = false) }
+    }
+}
+
+@Composable
+private fun RowScope.PicTile(icon: ImageVector, label: String, lead: Boolean, onClick: () -> Unit) {
+    val c = Noted.colors
+    Column(
+        Modifier
+            .weight(1f)
+            .press(scale = .94f, onClick = onClick)
+            .background(if (lead) c.accentSoft else c.bg2, Shapes.md)
+            .padding(vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(icon, null, Modifier.size(24.dp), tint = if (lead) c.accent else c.ink)
+        Text(label, style = Noted.type.label.copy(fontWeight = FontWeight.SemiBold), color = c.ink)
+    }
 }
 
 /** Sheet asking for an address: a new link card under the focused line. */

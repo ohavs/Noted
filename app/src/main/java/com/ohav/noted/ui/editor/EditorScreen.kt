@@ -797,6 +797,7 @@ private fun EditorPage(
     val haptics = Noted.haptics
     val bubble = remember { Bubble() }
     val media = rememberMediaHost(state, toasts)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var origin by remember { mutableStateOf(Offset.Zero) }
     val scroll = rememberScrollState()
     val overlays = LocalOverlays.current
@@ -832,20 +833,26 @@ private fun EditorPage(
 
     fun blockMenu(id: String) {
         haptics.light()
-        overlays.sheet.show("בלוק") {
+        val kind = state.blocks.firstOrNull { it.id == id }?.type
+        overlays.sheet.show(if (kind != null && kind in TEXT_TYPES) "שורה" else "בלוק") {
             val blk = state.blocks.firstOrNull { it.id == id }
             val said = blk?.takeIf { it.type == BlockType.Voice }?.let { com.ohav.noted.data.MediaExtra.voice(it.extra)?.text }.orEmpty()
             if (said.isNotBlank()) SheetRow(Ph.TextT, "התמלול כטקסט בפתק") { state.addTextAfter(id, said); overlays.sheet.close() }
             if (blk != null && blk.type in TEXT_TYPES && blk.text.isNotBlank()) {
                 val has = com.ohav.noted.data.MediaExtra.pics(blk.extra).size
-                if (has < MAX_LINE_PICS) {
-                    SheetRow(Ph.Camera, if (has > 0) "עוד צילום לשורה" else "צילום לשורה") { overlays.sheet.close(); media.linePic(id, camera = true) }
-                    SheetRow(Ph.Images, if (has > 0) "עוד תמונות מהגלריה לשורה" else "תמונה מהגלריה לשורה") { overlays.sheet.close(); media.linePic(id, camera = false) }
-                }
+                // the line's picture first: paste (when the clipboard has one) / camera / gallery
+                if (has < MAX_LINE_PICS) LinePicTiles(media, overlays, id, Modifier.padding(top = 4.dp, bottom = 10.dp))
                 if (has > 0) SheetRow(Ph.Image, if (has > 1) "הסרת $has התמונות מהשורה" else "הסרת התמונה מהשורה") {
                     state.clearLinePic(id)
                     overlays.sheet.close()
                     toasts.show(if (has > 1) "התמונות הוסרו מהשורה" else "התמונה הוסרה מהשורה", Ph.Trash, action = "ביטול", millis = 4000) { state.undo() }
+                }
+                SheetRow(Ph.Copy, "העתקת השורה") {
+                    overlays.sheet.close()
+                    ctx.getSystemService(android.content.ClipboardManager::class.java)
+                        ?.setPrimaryClip(android.content.ClipData.newPlainText("noted", blk.text.replace("\u200B", "").trim()))
+                    haptics.confirm()
+                    toasts.show("השורה הועתקה", Ph.Copy)
                 }
             }
             SheetRow(Ph.ArrowUp, "הזזה למעלה") { state.moveBy(id, -1); overlays.sheet.close() }
@@ -1362,8 +1369,8 @@ private fun BlockRow(
                 ) { haptics.light(); media?.viewer = b.id to 0 }
             }
         }
-        // an open line offers copy; a ticked one its own × in the same place (long press on the box still works too)
-        if (b.type == BlockType.Check && !state.readOnly) com.ohav.noted.ui.home.DoneDelete(b.done, Modifier.padding(top = 4.dp), copy = b.text) {
+        // a ticked line: its own × (long press on the box still works too). Copy lives in the line's ⠿ menu
+        if (b.type == BlockType.Check && !state.readOnly) com.ohav.noted.ui.home.DoneDelete(b.done, Modifier.padding(top = 4.dp)) {
             // never hands the caret to a neighbour: the keyboard stays down (it may only have been
             // swiped away while this line kept focus)
             if (focused) { focusManager.clearFocus(force = true); keyboard?.hide() }
