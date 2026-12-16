@@ -99,6 +99,7 @@ fun openLinked(overlays: Overlays, toasts: ToastState, uid: String, start: Strin
 private sealed interface Pane {
     data object List : Pane
     data class Approve(val w: Linked.Waiting) : Pane
+    data class Locks(val id: String) : Pane
 }
 
 @Composable
@@ -134,7 +135,8 @@ private fun LinkedSheet(uid: String, toasts: ToastState, start: String?) {
         label = "linkedPane",
     ) { p ->
         when (p) {
-            Pane.List -> ListPane(uid, toasts, checking) { scan() }
+            Pane.List -> ListPane(uid, toasts, checking, onLocks = { pane = Pane.Locks(it) }) { scan() }
+            is Pane.Locks -> LocksPane(uid, p.id, toasts, onBack = { pane = Pane.List })
             is Pane.Approve -> ApprovePane(p.w, toasts, onDone = { pane = Pane.List })
         }
     }
@@ -143,7 +145,7 @@ private fun LinkedSheet(uid: String, toasts: ToastState, start: String?) {
 // ------------------------------------------------------------------ the list
 
 @Composable
-private fun ListPane(uid: String, toasts: ToastState, checking: Boolean, onScan: () -> Unit) {
+private fun ListPane(uid: String, toasts: ToastState, checking: Boolean, onLocks: (String) -> Unit, onScan: () -> Unit) {
     val c = Noted.colors
     val t = Noted.type
     val list by remember(uid) { Linked.devices(uid) }.collectAsState(initial = null)
@@ -166,7 +168,7 @@ private fun ListPane(uid: String, toasts: ToastState, checking: Boolean, onScan:
             else -> {
                 Text("מחוברים לחשבון", style = t.section, color = c.ink2, modifier = Modifier.padding(bottom = 6.dp))
                 l.forEachIndexed { i, d ->
-                    DeviceRow(d, now, editing == d.id, last = i == l.lastIndex, toasts, onEdit = { editing = if (editing == d.id) null else d.id }, onSaved = { editing = null })
+                    DeviceRow(d, now, editing == d.id, last = i == l.lastIndex, toasts, onEdit = { editing = if (editing == d.id) null else d.id }, onSaved = { editing = null }, onLocks = { onLocks(d.id) })
                 }
             }
         }
@@ -204,7 +206,7 @@ private fun seen(at: Long, now: Long): String {
 }
 
 @Composable
-private fun DeviceRow(d: Linked.Device, now: Long, editing: Boolean, last: Boolean, toasts: ToastState, onEdit: () -> Unit, onSaved: () -> Unit) {
+private fun DeviceRow(d: Linked.Device, now: Long, editing: Boolean, last: Boolean, toasts: ToastState, onEdit: () -> Unit, onSaved: () -> Unit, onLocks: () -> Unit) {
     val c = Noted.colors
     val t = Noted.type
     val haptics = Noted.haptics
@@ -224,7 +226,14 @@ private fun DeviceRow(d: Linked.Device, now: Long, editing: Boolean, last: Boole
                 Text(d.name.ifBlank { "מחשב" }, style = t.bodyStrong, color = c.ink, maxLines = 1)
                 val what = if (d.platform == "windows") "noted ל-Windows" else d.agent.ifBlank { "דפדפן" }
                 Text(listOf(seen(d.lastSeen, now), what).filter { it.isNotBlank() }.joinToString(" · "), style = t.caption, color = if (active) c.accent else c.ink2, maxLines = 1)
+                if (d.lockCats.isNotEmpty()) {
+                    Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Ph.LockFill, null, Modifier.size(12.dp), tint = c.ink3)
+                        Text(if (d.lockCats.size == 1) "קטגוריה אחת נעולה" else "${d.lockCats.size} קטגוריות נעולות", style = t.caption, color = c.ink3, maxLines = 1)
+                    }
+                }
             }
+            IconButton(Ph.Gear, "הגדרות המכשיר", tint = c.ink2, onClick = onLocks)
             IconButton(Ph.LinkBreak, "ניתוק", tint = c.danger) {
                 scope.launch {
                     val ok = overlays.dialog.confirm(
@@ -348,5 +357,145 @@ private fun ApprovePane(w: Linked.Waiting, toasts: ToastState, onDone: () -> Uni
         VSpace(4.dp)
         Btn("ביטול", Modifier.fillMaxWidth(), kind = BtnKind.Quiet) { if (!busy) onDone() }
         VSpace(6.dp)
+    }
+}
+
+// ------------------------------------------------------------------ one device's settings: what it keeps locked
+
+/**
+ * Categories locked on that computer: their notes don't show there (lists, search, widgets) until
+ * opened with this phone's app code — or, when allowed, a fingerprint here — and lock again once left.
+ * Each tap saves at once; a locked category locks its subcategories with it.
+ */
+@Composable
+private fun LocksPane(uid: String, id: String, toasts: ToastState, onBack: () -> Unit) {
+    val c = Noted.colors
+    val t = Noted.type
+    val haptics = Noted.haptics
+    val app = LocalContext.current.applicationContext as NotedApp
+    val lock = com.ohav.noted.ui.lock.LocalLock.current
+    val scope = rememberCoroutineScope()
+    val list by remember(uid) { Linked.devices(uid) }.collectAsState(initial = null)
+    val d = list?.firstOrNull { it.id == id }
+    val cats by app.notes.categories.collectAsState(initial = emptyList())
+    val tree = remember(cats) { com.ohav.noted.data.CatTree(cats) }
+    // shown right away, written behind (the record catches up)
+    var picked by remember(d?.id) { mutableStateOf(d?.lockCats?.toSet()) }
+    var bio by remember(d?.id) { mutableStateOf(d?.lockBio ?: true) }
+    var hasCode by remember { mutableStateOf(app.privacy.hasCode) }
+    LaunchedEffect(d?.id) { if (picked == null && d != null) { picked = d.lockCats.toSet(); bio = d.lockBio } }
+    if (list != null && d == null) { LaunchedEffect(Unit) { onBack() }; return }
+    val now = picked ?: emptySet()
+
+    fun save(cats: Set<String>, b: Boolean) {
+        picked = cats; bio = b
+        scope.launch {
+            try { Linked.setLock(id, tree.flat.map { it.id }.filter { it in cats } + cats.filter { k -> tree.flat.none { it.id == k } }, b, app.privacy.codeHash) }
+            catch (e: Exception) { haptics.reject(); toasts.show("לא נשמר — בדקו את החיבור", Ph.WarningCircle) }
+        }
+    }
+
+    Column(Modifier.fillMaxWidth().animateContentSize(Motion.glide())) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.size(48.dp).clip(Shapes.md).background(c.accentSoft), contentAlignment = Alignment.Center) {
+                Icon(if (d?.platform == "windows") Ph.Desktop else Ph.Globe, null, Modifier.size(24.dp), tint = c.accent)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(d?.name?.ifBlank { "מחשב" } ?: "", style = t.bodyStrong, color = c.ink, maxLines = 1)
+                Text(
+                    when (now.size) { 0 -> "הכל פתוח במכשיר הזה"; 1 -> "קטגוריה אחת נעולה בו"; else -> "${now.size} קטגוריות נעולות בו" },
+                    style = t.caption, color = if (now.isEmpty()) c.ink2 else c.accent, maxLines = 1,
+                )
+            }
+        }
+        VSpace(18.dp)
+        Text("נעילת קטגוריות", style = t.section, color = c.ink2, modifier = Modifier.padding(bottom = 4.dp))
+        Text("קטגוריה נעולה לא מופיעה במכשיר הזה — לא ברשימות, לא בחיפוש ולא בווידג׳טים — עד שפותחים אותה. כל כניסה מחדש אליה מבקשת שוב.", style = t.caption, color = c.ink2)
+        VSpace(10.dp)
+        if (tree.flat.isEmpty()) Text("אין עדיין קטגוריות.", style = t.body, color = c.ink3, modifier = Modifier.padding(vertical = 12.dp))
+        tree.flat.forEach { k ->
+            val parent = tree.parentOf[k.id]
+            val byParent = parent != null && parent in now
+            val on = k.id in now || byParent
+            LockRow(
+                icon = com.ohav.noted.ui.categories.CatIcons.of(k.icon), name = k.name, inset = parent != null,
+                on = on, note = if (byParent) "נעולה עם ${tree.flat.firstOrNull { it.id == parent }?.name.orEmpty()}" else null,
+            ) {
+                if (byParent) { haptics.reject(); toasts.show("נפתחת יחד עם הקטגוריה שמעליה", Ph.Info); return@LockRow }
+                haptics.tick()
+                // locking a parent covers its subcategories: they drop out of the list of their own
+                val next = if (k.id in now) now - k.id else now + k.id - tree.children[k.id].orEmpty().map { it.id }.toSet()
+                save(next, bio)
+            }
+        }
+        VSpace(20.dp)
+        Text("איך פותחים שם", style = t.section, color = c.ink2, modifier = Modifier.padding(bottom = 8.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(Shapes.md).background(c.bg2).padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Icon(Ph.Lock, null, Modifier.padding(top = 1.dp).size(18.dp), tint = c.ink2)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                if (hasCode) "מקלידים במחשב את הקוד של noted מהטלפון — אותו קוד של הפתקים הנעולים." else "עוד אין קוד בטלפון. קובעים אחד — ואותו מקלידים במחשב.",
+                style = t.caption, color = c.ink2, modifier = Modifier.weight(1f),
+            )
+        }
+        if (!hasCode) {
+            VSpace(10.dp)
+            Btn("קביעת קוד", Modifier.fillMaxWidth(), icon = Ph.Lock, kind = BtnKind.Dark) {
+                lock.ask(null) {
+                    hasCode = app.privacy.hasCode
+                    save(now, bio)
+                    toasts.show("הקוד נקבע", Ph.CheckCircleFill)
+                }
+            }
+        }
+        VSpace(6.dp)
+        Row(
+            Modifier.fillMaxWidth().clip(Shapes.md).press(scale = .98f) { haptics.tick(); save(now, !bio) }.padding(vertical = 12.dp, horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Ph.Fingerprint, null, Modifier.size(22.dp), tint = c.ink2)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("טביעת אצבע בטלפון", style = t.bodyStrong, color = c.ink)
+                Text("במחשב מבקשים — וכאן מאשרים באצבע", style = t.caption, color = c.ink2)
+            }
+            com.ohav.noted.design.NotedSwitch(bio)
+        }
+        VSpace(14.dp)
+        Btn("חזרה למכשירים", Modifier.fillMaxWidth(), kind = BtnKind.Quiet) { onBack() }
+        VSpace(6.dp)
+    }
+}
+
+/** A category with its lock: the padlock closes over a tinted squircle when it's locked. */
+@Composable
+private fun LockRow(icon: ImageVector, name: String, inset: Boolean, on: Boolean, note: String?, onClick: () -> Unit) {
+    val c = Noted.colors
+    val t = Noted.type
+    val k by animateFloatAsState(if (on) 1f else 0f, Motion.touch(), label = "lockRow")
+    Row(
+        Modifier.fillMaxWidth().clip(Shapes.md).press(scale = .98f, onClick = onClick)
+            .padding(start = if (inset) 26.dp else 4.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(38.dp).clip(Shapes.sm).background(c.bg2), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(19.dp), tint = c.ink2)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(name, style = t.body, color = c.ink, maxLines = 1)
+            if (note != null) Text(note, style = t.caption, color = c.ink3, maxLines = 1)
+        }
+        Box(
+            Modifier.size(40.dp).graphicsLayer { val s = .92f + .08f * k; scaleX = s; scaleY = s }
+                .clip(com.ohav.noted.design.Squircle(14.dp))
+                .background(if (on) c.accent else c.bg2),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(if (on) Ph.LockFill else Ph.LockSimpleOpen, if (on) "נעולה" else "פתוחה", Modifier.size(19.dp), tint = if (on) c.accentInk else c.ink3)
+        }
     }
 }

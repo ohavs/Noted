@@ -5,6 +5,7 @@
 import { httpsCallable } from 'firebase/functions';
 import { signInWithCustomToken, signOut } from 'firebase/auth';
 import { doc, onSnapshot, updateDoc, deleteDoc, terminate, clearIndexedDbPersistence } from 'firebase/firestore';
+import { setLock } from './devlock.js';
 import qrcode from 'qrcode-generator';
 import { fb } from './fb.js';
 import { P } from './platform.js';
@@ -129,7 +130,10 @@ export async function watchDevice(user) {
   const stamp = () => updateDoc(ref, { lastSeen: Date.now() }).catch(() => {});
   stamp();
   me = { uid: user.uid, dev, beat: setInterval(stamp, 20 * 60e3) };
-  me.unsub = onSnapshot(ref, (s) => { if (!s.exists()) cut(); }, (e) => { if (String(e?.code).includes('permission-denied')) cut(); });
+  me.unsub = onSnapshot(ref, (s) => {
+    if (!s.exists()) { cut(); return; }
+    setLock(s.get('lock'), user.uid, dev, s.get('name')); // categories the phone locked here
+  }, (e) => { if (String(e?.code).includes('permission-denied')) cut(); });
 }
 function stopWatch() {
   if (!me) return;

@@ -245,7 +245,8 @@ private fun Main(notes: List<NoteEntity>, cats: List<CategoryEntity>, settings: 
     }
     val cat = tops.firstOrNull { it.id == chosen } ?: tops.first()
     val all = cat.id == ALL
-    val shown = notes.filter { inView(it, cat.id, tree) }
+    // a category's own pins float up there only (the list comes pinned-everywhere first)
+    val shown = notes.filter { inView(it, cat.id, tree) }.let { l -> if (all || cat.id == SHARED_VIEW) l else l.sortedBy { !it.pinnedIn(cat.id) } }
     val canPick = tops.size > 1
     val menu = open && canPick
 
@@ -302,7 +303,7 @@ private fun Main(notes: List<NoteEntity>, cats: List<CategoryEntity>, settings: 
                 LazyColumn(GlanceModifier.fillMaxWidth()) {
                     items(shown, itemId = { it.id.hashCode().toLong() }) { n ->
                         Box(GlanceModifier.fillMaxWidth().padding(bottom = 8.dp).clickable(actionStartActivity(openAppIntent(context)))) {
-                            Card(n, c, context, priv[n.id] ?: 0)
+                            Card(n, c, context, priv[n.id] ?: 0, pinned = n.pinnedIn(cat.id))
                         }
                     }
                     item(itemId = TAIL_ID) {
@@ -381,7 +382,7 @@ private fun Empty(c: WColors, context: Context, cat: String?, title: String = "�
 }
 
 @Composable
-internal fun Card(n: NoteEntity, c: WColors, context: Context, priv: Int = 0) {
+internal fun Card(n: NoteEntity, c: WColors, context: Context, priv: Int = 0, pinned: Boolean = n.pinned) {
     // privacy on a home screen: no blur here, so a hidden part is simply left out
     val locked = priv and com.ohav.noted.data.Privacy.LOCK != 0
     val hideBody = locked || priv and com.ohav.noted.data.Privacy.BLUR_BODY != 0
@@ -402,11 +403,11 @@ internal fun Card(n: NoteEntity, c: WColors, context: Context, priv: Int = 0) {
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .clickable(actionStartActivity(openNoteIntent(context, n.id))),
     ) {
-        if (n.title.isNotBlank() || n.pinned) {
+        if (n.title.isNotBlank() || pinned) {
             RRow(
                 GlanceModifier.fillMaxWidth(),
                 { RText(if (hideTitle) "••••••" else n.title.ifBlank { "ללא כותרת" }, c.noteInk, 15f, GlanceModifier.defaultWeight(), weight = W.Bold, maxLines = 2) },
-                { if (n.pinned) Image(ImageProvider(R.drawable.wg_push_pin_fill), "נעוץ", GlanceModifier.size(14.dp), colorFilter = ColorFilter.tint(c.noteInk2.p)) },
+                { if (pinned) Image(ImageProvider(R.drawable.wg_push_pin_fill), "נעוץ", GlanceModifier.size(14.dp), colorFilter = ColorFilter.tint(c.noteInk2.p)) },
             )
         }
         n.reminderAt?.let { at ->

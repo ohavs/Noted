@@ -99,6 +99,38 @@ object Push {
         }
     }
 
+    /**
+     * A linked computer asks to open a category locked there with a fingerprint here: tap → the app,
+     * where the lock asks for it (NotedRoot answers). Gone after two minutes, like the request.
+     */
+    fun unlock(ctx: Context, data: Map<String, String>) {
+        if (foreground || !Notifier.permitted(ctx)) return // in front: the app asks right away
+        val id = data["id"] ?: return
+        val dev = data["dev"].orEmpty().ifBlank { "המחשב" }
+        val cat = data["cat"].orEmpty().ifBlank { "קטגוריה נעולה" }
+        val channel = com.ohav.noted.reminders.Sounds.channel(ctx, com.ohav.noted.reminders.Sounds.Kind.Shared)
+        val open = PendingIntent.getActivity(
+            ctx, "unlock:$id".hashCode(),
+            Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(ctx, channel)
+            .setSmallIcon(R.drawable.ic_stat_share)
+            .setColor(0xFFE0542C.toInt())
+            .setContentTitle("$dev מבקש לפתוח את „$cat”")
+            .setContentText("נגיעה — ואישור בטביעת אצבע")
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setTimeoutAfter(2 * 60_000L)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .build()
+        try {
+            NotificationManagerCompat.from(ctx).notify("unlock:$id", 1, n)
+        } catch (_: SecurityException) {
+        }
+    }
+
     /** Opening the note clears its notification. */
     fun clear(ctx: Context, note: String) = NotificationManagerCompat.from(ctx).cancel(note, 1)
 }
@@ -138,6 +170,7 @@ class PushService : FirebaseMessagingService() {
             }
             return
         }
+        if (data["kind"] == "unlock") { Push.unlock(this, data); return }
         Push.show(this, data)
     }
 }

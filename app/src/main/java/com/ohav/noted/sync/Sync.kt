@@ -388,6 +388,7 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
             color = f(base?.color, local.color, r.color),
             categoryId = f(base?.categoryId, local.categoryId, r.categoryId),
             pinned = f(base?.pinned, local.pinned, r.pinned),
+            pinCat = f(base?.pinCat, local.pinCat, r.pinCat),
             favorite = f(base?.favorite, local.favorite, r.favorite),
             archived = f(base?.archived, local.archived, r.archived),
             trashedAt = if (base == null) local.trashedAt else Merge.pick(base.trashedAt, local.trashedAt, r.trashedAt),
@@ -492,7 +493,7 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
     }
 
     private fun meta(n: NoteEntity): Map<String, Any?> = mapOf(
-        "title" to n.title, "color" to n.color, "categoryId" to n.categoryId, "pinned" to n.pinned,
+        "title" to n.title, "color" to n.color, "categoryId" to n.categoryId, "pinned" to n.pinned, "pinCat" to n.pinCat,
         "favorite" to n.favorite, "archived" to n.archived, "trashedAt" to n.trashedAt, "position" to n.position,
         "updatedAt" to n.updatedAt,
     )
@@ -1046,7 +1047,7 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
         const val PLACE_REMINDERS = "placeReminders"
 
         /** Fields every member keeps for themselves (the owner's at the top level, others' under `u.<uid>`). */
-        val PERSONAL = setOf("categoryId", "pinned", "favorite", "archived", "trashedAt", "position")
+        val PERSONAL = setOf("categoryId", "pinned", "pinCat", "favorite", "archived", "trashedAt", "position")
         val SEED_TITLES = setOf("קניות לשבת", "שקשוקה של סבתא", "רעיונות לטיול בגליל", "פגישת צוות", "ספרים לקרוא")
     }
 }
@@ -1085,6 +1086,8 @@ data class NoteShadow(
     val folder: String = "",
     /** Members the folder brought in. */
     val via: List<String> = emptyList(),
+    /** Pinned in this one category only (see [NoteEntity.pinCat]). */
+    val pinCat: String = "",
 ) {
     val blocksJson: String by lazy { Blocks.serialize(blocks) }
 
@@ -1098,17 +1101,17 @@ data class NoteShadow(
 
     private fun member(uid: String) = Member(uid, people[uid]?.name.orEmpty(), people[uid]?.photo, members[uid] ?: Share.ROLE_OWNER)
 
-    fun sameMeta(n: NoteEntity) = title == n.title && color == n.color && categoryId == n.categoryId && pinned == n.pinned &&
+    fun sameMeta(n: NoteEntity) = title == n.title && color == n.color && categoryId == n.categoryId && pinned == n.pinned && pinCat == n.pinCat &&
         favorite == n.favorite && archived == n.archived && trashedAt == n.trashedAt && position == n.position
 
     fun metaValue(k: String): Any? = when (k) {
-        "title" -> title; "color" -> color; "categoryId" -> categoryId; "pinned" -> pinned; "favorite" -> favorite
+        "title" -> title; "color" -> color; "categoryId" -> categoryId; "pinned" -> pinned; "pinCat" -> pinCat; "favorite" -> favorite
         "archived" -> archived; "trashedAt" -> trashedAt; "position" -> position; "updatedAt" -> updatedAt
         else -> null
     }
 
     fun toEntity() = NoteEntity(
-        id = id, title = title, blocks = blocksJson, color = color, categoryId = categoryId, pinned = pinned, favorite = favorite,
+        id = id, title = title, blocks = blocksJson, color = color, categoryId = categoryId, pinned = pinned, pinCat = pinCat, favorite = favorite,
         archived = archived, trashedAt = trashedAt, position = position, createdAt = createdAt, updatedAt = updatedAt,
     )
 
@@ -1120,7 +1123,7 @@ data class NoteShadow(
             .put("c", color).put("k", categoryId).put("p", pinned).put("f", favorite).put("a", archived)
             .put("tr", trashedAt ?: JSONObject.NULL).put("pos", position).put("cr", createdAt).put("u", updatedAt)
             .put("m", JSONObject(members as Map<*, *>)).put("pp", ppl).put("by", JSONObject(by as Map<*, *>))
-            .put("g", gone).put("pe", personal).put("fo", folder).put("v", org.json.JSONArray(via))
+            .put("g", gone).put("pe", personal).put("fo", folder).put("v", org.json.JSONArray(via)).put("pc", pinCat)
             .toString()
     }
 
@@ -1143,6 +1146,7 @@ data class NoteShadow(
                 personal = o.optBoolean("pe"),
                 folder = o.optString("fo"),
                 via = o.optJSONArray("v")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
+                pinCat = o.optString("pc"),
             )
         }.getOrNull()
 
@@ -1156,6 +1160,7 @@ data class NoteShadow(
             personal = prev?.personal ?: false,
             folder = prev?.folder.orEmpty(),
             via = prev?.via.orEmpty(),
+            pinCat = n.pinCat,
         )
 
         /** Reads a `notes/{id}` document as [me] sees it; null if it isn't one of ours yet (half-written). */
@@ -1198,6 +1203,7 @@ data class NoteShadow(
                 // someone else's note in a shared folder sits in that folder until I place it elsewhere
                 categoryId = pick("categoryId", { d.getString("categoryId") }, folder),
                 pinned = pick("pinned", { d.getBoolean("pinned") }, false),
+                pinCat = pick("pinCat", { d.getString("pinCat") }, ""),
                 favorite = pick("favorite", { d.getBoolean("favorite") }, false),
                 archived = pick("archived", { d.getBoolean("archived") }, false),
                 trashedAt = if (mine) topTrash else (my?.get("trashedAt") as? Number)?.toLong(),

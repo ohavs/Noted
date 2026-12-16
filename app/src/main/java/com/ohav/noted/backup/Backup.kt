@@ -201,7 +201,7 @@ class Backup(private val app: NotedApp) {
                     val nid = if (o.optBoolean("foreign")) UUID.randomUUID().toString() else id
                     if (nid in mine) { kept++; continue }
                     noteMap[id] = nid
-                    dao.upsert(b.copy(id = nid, categoryId = cat(b.categoryId)))
+                    dao.upsert(b.copy(id = nid, categoryId = cat(b.categoryId), pinCat = b.pinCat.ifEmpty { null }?.let { p -> (catMap[p] ?: p).takeIf { it in known } }.orEmpty()))
                     restoredIds += nid
                     added++
                 } else if (b.updatedAt > l.updatedAt && !Share.parse(l.share).readOnly) {
@@ -209,7 +209,7 @@ class Backup(private val app: NotedApp) {
                     dao.upsert(
                         l.copy(
                             title = b.title, blocks = b.blocks, color = b.color, categoryId = cat(b.categoryId),
-                            pinned = b.pinned, favorite = b.favorite, archived = b.archived, trashedAt = b.trashedAt,
+                            pinned = b.pinned, pinCat = b.pinCat.ifEmpty { null }?.let { p -> (catMap[p] ?: p).takeIf { it in known } }.orEmpty(), favorite = b.favorite, archived = b.archived, trashedAt = b.trashedAt,
                             updatedAt = b.updatedAt,
                         ),
                     )
@@ -299,14 +299,14 @@ class Backup(private val app: NotedApp) {
 
     private fun note(n: NoteEntity, me: String?) = JSONObject()
         .put("id", n.id).put("title", n.title).put("blocks", n.blocks).put("color", n.color).put("categoryId", n.categoryId)
-        .put("pinned", n.pinned).put("favorite", n.favorite).put("archived", n.archived)
+        .put("pinned", n.pinned).put("pinCat", n.pinCat).put("favorite", n.favorite).put("archived", n.archived)
         .put("trashedAt", n.trashedAt ?: JSONObject.NULL).put("reminderAt", n.reminderAt ?: JSONObject.NULL)
         .put("position", n.position).put("createdAt", n.createdAt).put("updatedAt", n.updatedAt)
         .put("foreign", foreign(n.share, me))
 
     private fun noteOf(o: JSONObject) = NoteEntity(
         id = o.optString("id"), title = o.optString("title"), blocks = o.optString("blocks", "[]"), color = o.optString("color"),
-        categoryId = o.optString("categoryId"), pinned = o.optBoolean("pinned"), favorite = o.optBoolean("favorite"),
+        categoryId = o.optString("categoryId"), pinned = o.optBoolean("pinned"), pinCat = o.optString("pinCat"), favorite = o.optBoolean("favorite"),
         archived = o.optBoolean("archived"), trashedAt = o.optLongOrNull("trashedAt"), reminderAt = o.optLongOrNull("reminderAt"),
         position = o.optDouble("position", 0.0), createdAt = o.optLong("createdAt"), updatedAt = o.optLong("updatedAt"),
     )

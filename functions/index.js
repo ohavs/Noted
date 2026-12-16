@@ -111,14 +111,14 @@ async function queue(noteId, uid, { lines = [], added = null }) {
 }
 
 /** Sends a data message to every device of [uid]; drops tokens that went stale. */
-async function send(uid, data) {
+async function send(uid, data, ttl = 24 * 3600 * 1000) {
   const devs = await db.collection(`users/${uid}/devices`).get();
   const docs = devs.docs.filter((d) => d.get('token'));
   if (!docs.length) return;
   const res = await getMessaging().sendEachForMulticast({
     tokens: docs.map((d) => d.get('token')),
     data,
-    android: { priority: 'high', ttl: 24 * 3600 * 1000, collapseKey: data.note || data.folder || 'noted' },
+    android: { priority: 'high', ttl, collapseKey: data.note || data.folder || 'noted' },
   });
   await Promise.all(res.responses.map((r, i) => {
     const code = r.error?.code || '';
@@ -326,6 +326,23 @@ for (const col of ['places', 'placeReminders']) {
 }
 Object.assign(exports, require('./account'));
 Object.assign(exports, require('./linked'));
+
+// ------------------------------------------------------------------ locked categories on a linked computer
+
+/**
+ * A linked computer asks to open a category the phone locked there, with a fingerprint on the phone:
+ * the phone gets a notification, and answers on users/{uid}/unlocks/{id} (the computer listens).
+ */
+exports.unlockAsked = onDocumentCreated('users/{uid}/unlocks/{id}', async (ev) => {
+  const d = ev.data?.data();
+  if (!d || d.status !== 'waiting') return;
+  const s = (x, n) => String(x || '').replace(/[\u0000-\u001f]/g, '').slice(0, n);
+  try {
+    await send(ev.params.uid, { kind: 'unlock', id: ev.params.id, cat: s(d.catName, 60), dev: s(d.devName, 60), note: `unlock:${ev.params.id}`, folder: '' }, 2 * 60 * 1000);
+  } catch (e) {
+    logger.warn('unlock push failed', e);
+  }
+});
 
 // ------------------------------------------------------------------ invites by email
 

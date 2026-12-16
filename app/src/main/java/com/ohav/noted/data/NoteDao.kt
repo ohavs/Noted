@@ -99,8 +99,11 @@ interface NoteDao {
     @Query("UPDATE notes SET blocks = :blocks, updatedAt = :at WHERE id = :id")
     suspend fun setBlocks(id: String, blocks: String, at: Long)
 
-    @Query("UPDATE notes SET pinned = :on, updatedAt = :at WHERE id IN (:ids)")
+    @Query("UPDATE notes SET pinned = :on, pinCat = '', updatedAt = :at WHERE id IN (:ids)")
     suspend fun setPinned(ids: List<String>, on: Boolean, at: Long)
+
+    @Query("UPDATE notes SET pinCat = :cat, updatedAt = :at WHERE id IN (:ids)")
+    suspend fun setPinCat(ids: List<String>, cat: String, at: Long)
 
     @Query("UPDATE notes SET favorite = :on, updatedAt = :at WHERE id IN (:ids)")
     suspend fun setFavorite(ids: List<String>, on: Boolean, at: Long)

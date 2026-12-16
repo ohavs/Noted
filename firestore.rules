@@ -13,15 +13,24 @@ service cloud.firestore {
     match /users/{uid} {
       allow read, write: if me() == uid;
       match /{coll}/{rest=**} {
-        allow read, write: if me() == uid && coll != 'linked';
+        allow read, write: if me() == uid && coll != 'linked' && coll != 'unlocks';
       }
       // Linked computers are made by the server. The phone names and removes them; a linked
       // computer sees the list, stamps its own lastSeen, and removes itself when it signs out.
       match /linked/{d} {
         function moved() { return request.resource.data.diff(resource.data).affectedKeys(); }
         allow read: if me() == uid;
-        allow update: if me() == uid && (dev() == '' ? moved().hasOnly(['name', 'lastSeen']) : (d == dev() && moved().hasOnly(['lastSeen'])));
+        // `lock`: the categories the phone locks on that computer (and how they open) — the phone's only
+        allow update: if me() == uid && (dev() == '' ? moved().hasOnly(['name', 'lastSeen', 'lock']) : (d == dev() && moved().hasOnly(['lastSeen'])));
         allow delete: if me() == uid && (dev() == '' || d == dev());
+      }
+      // A linked computer asks to open a locked category with a fingerprint on the phone; only the phone answers.
+      match /unlocks/{r} {
+        allow read, delete: if me() == uid;
+        allow create: if me() == uid && dev() != '' && request.resource.data.dev == dev() && request.resource.data.status == 'waiting';
+        allow update: if me() == uid && dev() == ''
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'answeredAt'])
+          && request.resource.data.status in ['approved', 'denied'];
       }
     }
 

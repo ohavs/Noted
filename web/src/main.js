@@ -1,12 +1,13 @@
 import { boot, onUser, signIn, logOut, fb } from './fb.js';
 import { qrPanel, ensureLinked, watchDevice, cutNotice, prefetchPair } from './link.js';
-import { S, start, stop, changed, COLORS, createNote, setMeta, toggleCheck, writeBlocks, deleteForever, createCategory, remId, deleteAccount } from './model.js';
+import { S, start, stop, changed, COLORS, createNote, setMeta, pinnedIn, pinFields, toggleCheck, writeBlocks, deleteForever, createCategory, remId, deleteAccount } from './model.js';
 import { h, $, icon, applyMotion, applyTheme, toast, sheet, confirmDialog, promptDialog, haptic, settings, animate, fmtRel } from './ui.js';
 import { toHTML, clean, esc } from './rich.js';
 import { openEditor } from './editor.js';
 import { openReminder, startRinging, agenda, reminderChip, placeChip, soundSettings } from './reminders.js';
 import { openScreens, connectScreen, addToScreen } from './screens.js';
 import { P } from './platform.js';
+import { isLocked, lockPanel, lockMark, relockFor, whenOpened } from './devlock.js';
 
 export const CAT_ICONS = {
   folder: 'folder-simple', home: 'house', work: 'briefcase', ideas: 'lightbulb', heart: 'heart', trips: 'map-trifold', cart: 'shopping-cart',
@@ -40,6 +41,7 @@ const app = $('#app');
     start(cur); showApp(); watchDevice(cur);
   });
   S.listeners.add(render);
+  whenOpened((id) => openEditor(id)); // a note asked for while its category was locked here
   S.listeners.add((w) => P.onChange.forEach((f) => f(w)));
   addEventListener('popstate', route);
 })();
@@ -106,6 +108,7 @@ function route() {
 export function go(view) {
   if (ui.view === view) return;
   ui.view = view;
+  relockFor(view); // a category the phone locked here locks again once left
   haptic('tick');
   const main = $('#view');
   render();
@@ -173,7 +176,7 @@ function inView(n) {
   // "all notes" leaves the shared ones to their own view, like the app
   return !isShared(n);
 }
-const byOrder = (a, b) => (b.pinned - a.pinned) || (a.position - b.position);
+const byOrder = (a, b) => (pinnedIn(b, ui.view) - pinnedIn(a, ui.view)) || (a.position - b.position);
 function matches(n, q) {
   if (!q) return true;
   q = q.trim().toLowerCase();
@@ -192,7 +195,8 @@ function renderNav() {
   if (!nav) return;
   const count = (id) => live().filter((n) => n.categoryId === id || kids(id).includes(n.categoryId)).length;
   const item = (view, ic, label, n, sub = false) => h(`button.nav-item.press${ui.view === view ? '.on' : ''}${sub ? '.sub' : ''}`, { 'data-scale': '.97', on: { click: () => go(view) } },
-    icon(ic, ui.view === view), h('span.nav-label', label), n != null && n > 0 ? h('span.nav-count', n) : null);
+    icon(ic, ui.view === view), h('span.nav-label', label),
+    view.startsWith('cat:') && isLocked(view.slice(4)) ? lockMark() : n != null && n > 0 ? h('span.nav-count', n) : null);
   const tops = S.cats.filter((c) => !c.parent);
   const remCount = [...S.reminders.values()].filter((r) => !r.fired || r.snoozeAt).length;
   nav.replaceChildren(
@@ -227,6 +231,7 @@ function renderView() {
   if (v === 'reminders') return view.replaceChildren(agenda());
   if (v === 'screens') return view.replaceChildren(openScreens());
   if (v === 'settings') return view.replaceChildren(settingsView());
+  if (cat && isLocked(cat.id)) { if (!view.querySelector(`.lk[data-cat="${cat.id}"]`)) view.replaceChildren(lockPanel(cat.id, cat.name)); return; }
   let list;
   if (v === 'archive') list = [...S.notes.values()].filter((n) => n.archived && !n.trashedAt).sort((a, b) => b.updatedAt - a.updatedAt);
   else if (v === 'trash') list = [...S.notes.values()].filter((n) => n.trashedAt).sort((a, b) => b.trashedAt - a.trashedAt);
@@ -234,7 +239,7 @@ function renderView() {
   else list = live().filter((n) => (v === 'all' && ui.query.trim()) || inView(n)).sort(byOrder);
   list = list.filter((n) => matches(n, ui.query));
   if (!list.length) return view.replaceChildren(empty(v));
-  const pinned = v === 'all' || v.startsWith('cat:') ? list.filter((n) => n.pinned) : [];
+  const pinned = v === 'all' || v.startsWith('cat:') ? list.filter((n) => pinnedIn(n, v)) : [];
   const rest = list.filter((n) => !pinned.includes(n));
   view.replaceChildren(...[
     v === 'trash' ? h('p.view-note', icon('info'), 'פתקים בסל נמחקים לגמרי אחרי 30 יום.') : null,
@@ -269,7 +274,7 @@ function card(n) {
     h('div.card-top',
       n.title ? h('h3.card-title', clean(n.title)) : null,
       h('div.card-flags',
-        n.pinned ? icon('push-pin', true) : null,
+        pinnedIn(n, ui.view) ? icon('push-pin', true) : null,
         n.shared ? icon('users-three', true) : null,
         checks.length ? ring(checks.filter((b) => b.done).length / checks.length) : null,
       ),
@@ -365,7 +370,7 @@ export function noteMenu(n) {
       }, true),
     ] : [
       h('div.swatches', ...COLORS.map((c) => h(`button.swatch.press${n.color === c ? '.on' : ''}`, { 'aria-label': c, style: { background: `var(--n-${c.toLowerCase()})` }, on: { click: () => { haptic('tick'); setMeta(n, { color: c }); s.close(); } } }))),
-      row(n.pinned ? 'push-pin-slash' : 'push-pin', n.pinned ? 'שחרור מהראש' : 'נעיצה בראש', () => setMeta(n, { pinned: !n.pinned })),
+      row(pinnedIn(n, ui.view) ? 'push-pin-slash' : 'push-pin', pinnedIn(n, ui.view) ? 'שחרור מהראש' : ui.view.startsWith('cat:') ? 'נעיצה בראש הקטגוריה' : 'נעיצה בראש', () => setMeta(n, pinFields(n, ui.view))),
       row('bell', 'תזכורת', () => openReminder(n.id)),
       row('folder-simple', 'העברה לקטגוריה', () => moveNote(n)),
       row('television-simple', 'הצגה במסך', () => addToScreen(n)),

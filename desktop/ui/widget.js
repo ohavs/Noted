@@ -38,6 +38,8 @@ function frame() {
   } else if (data.kind === 'today') {
     color = null; title = 'קרוב';
     body = today(data.items);
+  } else if (data.note?.locked) {
+    body = quiet('lock-simple', 'נעול במחשב הזה', 'הקטגוריה של הפתק נעולה כאן. פותחים אותה ב־noted.', h('button.btn.quiet.press.w-cta', { on: { click: () => act({ type: 'open', noteId: data.note.id }) } }, icon('lock-simple-open'), 'פתיחה'));
   } else if (data.note?.missing) {
     body = quiet('note-blank', 'הפתק לא נמצא', 'אולי נמחק או הועבר לסל.', h('button.btn.quiet.press.w-cta', { on: { click: () => invoke('widget_remove', { id }) } }, icon('x'), 'הסרת הווידג׳ט'));
   } else {

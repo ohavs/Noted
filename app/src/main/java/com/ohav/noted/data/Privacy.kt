@@ -59,6 +59,9 @@ class Privacy(context: Context) {
 
     val hasCode: Boolean get() = prefs.contains("code")
 
+    /** The code as stored ("salt:hash", PBKDF2): a linked computer checks a typed code against it. */
+    val codeHash: String? get() = prefs.getString("code", null)
+
     /** Fingerprint unlocks too (on by default where the phone has one). */
     var biometric: Boolean
         get() = prefs.getBoolean("bio", true)

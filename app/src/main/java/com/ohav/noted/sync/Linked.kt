@@ -20,7 +20,14 @@ object Linked {
     data class Device(
         val id: String, val name: String, val platform: String, val host: String, val agent: String,
         val createdAt: Long, val lastSeen: Long, val how: String,
+        /** Categories locked on that computer (a locked parent locks its subcategories too). */
+        val lockCats: List<String> = emptyList(),
+        /** A fingerprint on this phone can open them there too (besides the code). */
+        val lockBio: Boolean = true,
     )
+
+    /** A linked computer asking to open a locked category with a fingerprint here. */
+    data class UnlockAsk(val id: String, val dev: String, val devName: String, val cat: String, val catName: String, val at: Long)
 
     /** A QR waiting on a computer: what it says about itself. */
     data class Waiting(val id: String, val platform: String, val host: String, val agent: String) {
@@ -56,6 +63,8 @@ object Linked {
                         id = d.id, name = d.getString("name").orEmpty(), platform = d.getString("platform") ?: "web",
                         host = d.getString("host").orEmpty(), agent = d.getString("agent").orEmpty(),
                         createdAt = d.getLong("createdAt") ?: 0L, lastSeen = d.getLong("lastSeen") ?: 0L, how = d.getString("how").orEmpty(),
+                        lockCats = ((d.get("lock") as? Map<*, *>)?.get("cats") as? List<*>).orEmpty().filterIsInstance<String>(),
+                        lockBio = ((d.get("lock") as? Map<*, *>)?.get("bio") as? Boolean) ?: true,
                     )
                 }.sortedByDescending { it.lastSeen },
             )
@@ -85,6 +94,50 @@ object Linked {
     suspend fun rename(id: String, name: String) {
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
         col(uid).document(id).update("name", name.trim()).await()
+    }
+
+    /**
+     * What that computer keeps locked: [cats] (a parent locks its subcategories), opened with this
+     * phone's app code ([code], the stored hash — checked there) or, with [bio], a fingerprint here.
+     */
+    suspend fun setLock(id: String, cats: List<String>, bio: Boolean, code: String?) {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+        col(uid).document(id).update("lock", mapOf("cats" to cats, "bio" to bio, "code" to code.orEmpty())).await()
+    }
+
+    /** The app code changed: every computer with locked categories checks against the new one. */
+    suspend fun refreshCode(code: String?) {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+        runCatching {
+            col(uid).get().await().documents
+                .filter { ((it.get("lock") as? Map<*, *>)?.get("cats") as? List<*>)?.isNotEmpty() == true }
+                .forEach { it.reference.update("lock.code", code.orEmpty()).await() }
+        }
+    }
+
+    /** Requests still waiting (made in the last two minutes, the time a computer waits). */
+    fun asks(uid: String): Flow<List<UnlockAsk>> = callbackFlow {
+        val reg = db.collection("users").document(uid).collection("unlocks").whereEqualTo("status", "waiting").addSnapshotListener { s, _ ->
+            if (s == null) return@addSnapshotListener
+            val fresh = System.currentTimeMillis() - 2 * 60_000
+            trySend(
+                s.documents.mapNotNull { d ->
+                    val at = d.getLong("at") ?: 0L
+                    if (at < fresh) null
+                    else UnlockAsk(d.id, d.getString("dev").orEmpty(), d.getString("devName").orEmpty(), d.getString("cat").orEmpty(), d.getString("catName").orEmpty(), at)
+                }.sortedBy { it.at },
+            )
+        }
+        awaitClose { reg.remove() }
+    }
+
+    /** The answer to a fingerprint request: that computer opens the category (or says it was refused). */
+    suspend fun answer(id: String, ok: Boolean) {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+        runCatching {
+            db.collection("users").document(uid).collection("unlocks").document(id)
+                .update(mapOf("status" to if (ok) "approved" else "denied", "answeredAt" to System.currentTimeMillis())).await()
+        }
     }
 
     /** Disconnects: that computer is out right away and wipes its copy. */

@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -149,6 +150,27 @@ fun NotedRoot(app: NotedApp, openNote: MutableState<String?>, invite: MutableSta
         if (uid == null) { screen = "settings"; toasts.show("מתחברים לחשבון, ואז סורקים שוב את הקוד במחשב", com.ohav.noted.design.Ph.Info, millis = 4200); return@LaunchedEffect }
         screen = "settings"
         com.ohav.noted.ui.settings.openLinked(overlays, toasts, uid, id)
+    }
+    // a linked computer asks to open a category locked there: the code / fingerprint here answers it
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val askUid = app.account.user.collectAsStateWithLifecycle().value?.uid
+    val asks by remember(askUid) { askUid?.let { com.ohav.noted.sync.Linked.asks(it) } ?: kotlinx.coroutines.flow.flowOf(emptyList<com.ohav.noted.sync.Linked.UnlockAsk>()) }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val asked = remember { HashSet<String>() }
+    LaunchedEffect(asks) {
+        val a = asks.firstOrNull { it.id !in asked } ?: return@LaunchedEffect
+        asked += a.id
+        com.ohav.noted.sync.Push.clear(ctx, "unlock:${a.id}")
+        val dev = a.devName.ifBlank { "המחשב" }
+        val cat = a.catName.ifBlank { "קטגוריה נעולה" }
+        lock.ask(
+            subtitle = "„$cat” ב$dev",
+            title = "פתיחה במחשב",
+            onCancel = { app.scope.launch { com.ohav.noted.sync.Linked.answer(a.id, false) } },
+        ) {
+            app.scope.launch { com.ohav.noted.sync.Linked.answer(a.id, true) }
+            toasts.show("„$cat” נפתחה ב$dev", com.ohav.noted.design.Ph.LockSimpleOpen)
+        }
     }
     val reminders by app.reminders.all.collectAsStateWithLifecycle(initialValue = emptyList())
     val remindersById = remember(reminders) { reminders.associateBy { it.id } }

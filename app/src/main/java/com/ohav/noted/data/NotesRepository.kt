@@ -115,6 +115,16 @@ class NotesRepository(private val db: NotedDatabase) {
     }
 
     suspend fun setPinned(ids: List<String>, on: Boolean) = dao.setPinned(ids, on, now())
+
+    /**
+     * Pin / unpin as seen from [view]: from "all notes" (or anywhere not a category) the pin is everywhere;
+     * from a category only there. Unpinning clears both — what's on top here stops being on top.
+     */
+    suspend fun pinIn(ids: List<String>, view: String?, on: Boolean) {
+        if (!on) dao.setPinned(ids, false, now())
+        else if (view == null || view == "all" || view.startsWith("@")) dao.setPinned(ids, true, now())
+        else dao.setPinCat(ids, view, now())
+    }
     suspend fun setFavorite(ids: List<String>, on: Boolean) = dao.setFavorite(ids, on, now())
     suspend fun setColor(ids: List<String>, color: NoteColor) = dao.setColor(ids, color.name, now())
     suspend fun move(ids: List<String>, categoryId: String) = dao.setCategory(ids, categoryId, now())

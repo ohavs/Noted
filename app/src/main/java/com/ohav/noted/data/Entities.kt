@@ -43,4 +43,12 @@ data class NoteEntity(
     val updatedAt: Long,
     /** Who the note is shared with, as sync last saw it ([Share] JSON; "" = only mine). */
     @ColumnInfo(defaultValue = "") val share: String = "",
-)
+    /**
+     * Pinned in one category's stack only ("" = none). [pinned] is "pinned everywhere" — set from
+     * "all notes"; pinning from inside a category sets this instead, so "all notes" isn't affected.
+     */
+    @ColumnInfo(defaultValue = "") val pinCat: String = "",
+) {
+    /** Pinned on top when the stack shows [view] (a category id, or "all"). */
+    fun pinnedIn(view: String?): Boolean = pinned || (pinCat.isNotEmpty() && pinCat == view)
+}

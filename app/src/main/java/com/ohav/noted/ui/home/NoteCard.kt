@@ -175,6 +175,8 @@ fun NoteCard(
     lift: LiftGestures? = null,
     clipped: Boolean = false,
     pull: CardPull? = null,
+    /** The stack's view: a pin made in a category shows only there ([NoteEntity.pinnedIn]). */
+    pinView: String? = null,
 ) {
     val c = Noted.colors
     val t = Noted.type
@@ -238,18 +240,28 @@ fun NoteCard(
                     ),
                 )
                 if (locked) Icon(Ph.LockFill, "נעול", Modifier.padding(top = 6.dp).size(16.dp).graphicsLayer { alpha = 1f - sel }, tint = c.noteInk2)
-                if (n.pinned || n.favorite) {
-                    Row(Modifier.padding(top = 6.dp).graphicsLayer { alpha = 1f - sel }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (n.pinned) Icon(Ph.PushPinFill, "נעוץ", Modifier.size(16.dp), tint = c.noteInk2)
-                        if (n.favorite) Icon(Ph.StarFill, "מועדף", Modifier.size(16.dp), tint = c.noteInk2)
-                    }
+                if (n.pinnedIn(pinView)) {
+                    Icon(Ph.PushPinFill, "נעוץ", Modifier.padding(top = 6.dp).size(16.dp).graphicsLayer { alpha = 1f - sel }, tint = c.noteInk2)
                 }
                 if (progress != null && !locked) ProgressRing(progress.first, progress.second, Modifier.offset(y = (-4).dp).graphicsLayer { alpha = 1f - sel })
             }
+            // open (the preview): a hairline parts the title from the body. Above it a drag scrolls the
+            // stack as ever; below it an upward drag pulls the note open (taps still tick and open)
+            val lineInk = c.noteInk
             Box(
-                Modifier.padding(top = 6.dp).then(
-                    if (blurBody && !locked) Modifier.veil(note, 9.dp) { 1f - open.value } else Modifier,
-                ),
+                Modifier
+                    .drawBehind {
+                        val a = open.value
+                        if (a > .01f && !locked) {
+                            val y = (6.dp.toPx() + Divide.toPx()) / 2f
+                            drawLine(lineInk.copy(alpha = .13f * a), Offset(0f, y), Offset(size.width, y), strokeWidth = .75.dp.toPx())
+                        }
+                    }
+                    .padding(top = if (expanded && !locked) 6.dp + Divide else 6.dp)
+                    .then(if (expanded && !locked) Modifier.pullUp(pull, onOpenEditor) else Modifier)
+                    .then(
+                        if (blurBody && !locked) Modifier.veil(note, 9.dp) { 1f - open.value } else Modifier,
+                    ),
             ) {
                 if (locked) LockedLine()
                 else if (showSummary) Summary(n, blocks, Modifier.graphicsLayer { alpha = 1f - open.value })
@@ -288,6 +300,9 @@ fun NoteCard(
         }
     }
 }
+
+/** Extra room above the body of an open card, where the hairline under the title runs. */
+private val Divide = 14.dp
 
 /** A locked note on the stack: nothing of its content, only how to get in. */
 @Composable

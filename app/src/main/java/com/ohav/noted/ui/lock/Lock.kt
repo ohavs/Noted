@@ -100,14 +100,17 @@ fun Modifier.veil(paper: Color, radius: Dp = 10.dp, amount: () -> Float): Modifi
 /** Asks for the app code (or a fingerprint). Shown by [LockHost], above sheets and dialogs. */
 @Stable
 class LockState {
-    internal class Req(val subtitle: String?, val change: Boolean, val forget: Boolean, val onOk: () -> Unit)
+    internal class Req(
+        val subtitle: String?, val change: Boolean, val forget: Boolean, val onOk: () -> Unit,
+        val title: String? = null, val onCancel: (() -> Unit)? = null,
+    )
 
     internal var req by mutableStateOf<Req?>(null)
     internal var gen by mutableIntStateOf(0)
 
     /** Unlock (sets the code up first when there is none). */
-    fun ask(subtitle: String?, onOk: () -> Unit) {
-        req = Req(subtitle, change = false, forget = false, onOk = onOk); gen++
+    fun ask(subtitle: String?, title: String? = null, onCancel: (() -> Unit)? = null, onOk: () -> Unit) {
+        req = Req(subtitle, change = false, forget = false, onOk = onOk, title = title, onCancel = onCancel); gen++
     }
 
     /** Change the code: the current one, then a new one twice. */
@@ -152,6 +155,7 @@ fun LockHost(app: NotedApp, state: LockState, overlays: Overlays) {
 
     fun dismiss() {
         stopBio()
+        shown?.onCancel?.invoke()
         state.close()
     }
 
@@ -170,7 +174,7 @@ fun LockHost(app: NotedApp, state: LockState, overlays: Overlays) {
     fun startBio() {
         if (!bioOn || step != Step.Verify || Build.VERSION.SDK_INT < 28) return
         stopBio()
-        cancel = biometric(ctx, "פתיחת פתק נעול", credential = false, onOk = {
+        cancel = biometric(ctx, shown?.title ?: "פתיחת פתק נעול", credential = false, onOk = {
             cancel = null
             scope.launch {
                 haptics.light()
@@ -213,6 +217,8 @@ fun LockHost(app: NotedApp, state: LockState, overlays: Overlays) {
             Step.New -> { first = code; code = ""; error = null; step = Step.Confirm; haptics.light() }
             Step.Confirm -> if (code == first) {
                 priv.setCode(code)
+                // computers where the phone locked categories open with this code: they get the new one
+                app.scope.launch { com.ohav.noted.sync.Linked.refreshCode(priv.codeHash) }
                 success()
             } else {
                 step = Step.New; first = ""
@@ -259,7 +265,7 @@ fun LockHost(app: NotedApp, state: LockState, overlays: Overlays) {
 
     val r = shown ?: return
     val title = when (step) {
-        Step.Verify -> if (r.change) "הקוד הנוכחי" else "נעול"
+        Step.Verify -> if (r.change) "הקוד הנוכחי" else r.title ?: "נעול"
         Step.New -> if (r.change || r.forget || priv.hasCode) "קוד חדש" else "בחירת קוד"
         Step.Confirm -> "שוב, לאישור"
     }
@@ -311,7 +317,7 @@ fun LockHost(app: NotedApp, state: LockState, overlays: Overlays) {
                     stopBio()
                     biometric(ctx, "איפוס קוד הפתקים", credential = true, onOk = {
                         haptics.light()
-                        shown = LockState.Req(r.subtitle, r.change, forget = true, onOk = r.onOk)
+                        shown = LockState.Req(r.subtitle, r.change, forget = true, onOk = r.onOk, title = r.title, onCancel = r.onCancel)
                         step = Step.New; code = ""; first = ""; error = null
                     })
                 }

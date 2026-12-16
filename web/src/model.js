@@ -13,7 +13,9 @@ import { toLocal, parseRule, next, fromLocal } from './repeat.js';
 
 export const S = {
   user: null,
+  /** What this place may show now: [all] minus the notes the phone locked here (devlock.js). */
   notes: new Map(),
+  all: new Map(),
   cats: [],
   reminders: new Map(),
   places: new Map(),
@@ -24,10 +26,21 @@ export const S = {
 };
 export const changed = (what) => S.listeners.forEach((f) => f(what));
 
+let hidden = () => false;
+function refilter() {
+  S.notes = new Map([...S.all].filter(([, n]) => !hidden(n)));
+}
+/** Keeps notes for which [fn] is true out of [S.notes] (and so out of every list, search and widget here). */
+export function setHidden(fn) {
+  hidden = fn;
+  refilter();
+  if (S.ready.notes) changed('notes');
+}
+
 export const COLORS = ['Butter', 'Peach', 'Rose', 'Lilac', 'Sky', 'Mint', 'Sage', 'Sand'];
 export const COLOR_NAMES = { Butter: 'חמאה', Peach: 'אפרסק', Rose: 'ורד', Lilac: 'לילך', Sky: 'שמיים', Mint: 'מנטה', Sage: 'מרווה', Sand: 'חול' };
 export const TEXT_TYPES = new Set(['P', 'H1', 'H2', 'H3', 'Quote', 'Bullet', 'Num', 'Check']);
-const PERSONAL = new Set(['categoryId', 'pinned', 'favorite', 'archived', 'trashedAt', 'position']);
+const PERSONAL = new Set(['categoryId', 'pinned', 'pinCat', 'favorite', 'archived', 'trashedAt', 'position']);
 export const uuid = () => crypto.randomUUID();
 
 let unsub = [];
@@ -39,9 +52,10 @@ export function start(user) {
   const db = fb.db;
   unsub.push(onSnapshot(query(collection(db, 'notes'), where('memberIds', 'array-contains', me)), (s) => {
     for (const ch of s.docChanges()) {
-      if (ch.type === 'removed') S.notes.delete(ch.doc.id);
-      else { const n = parse(ch.doc, me); if (n) S.notes.set(n.id, n); else S.notes.delete(ch.doc.id); }
+      if (ch.type === 'removed') S.all.delete(ch.doc.id);
+      else { const n = parse(ch.doc, me); if (n) S.all.set(n.id, n); else S.all.delete(ch.doc.id); }
     }
+    refilter();
     S.ready.notes = true;
     changed('notes');
   }, (e) => changed({ error: e })));
@@ -50,6 +64,7 @@ export function start(user) {
       .map((c) => ({ id: c.id, name: c.name || '', icon: c.icon || 'folder', position: c.position ?? 0, parent: c.parent || '' }))
       .sort((a, b) => a.position - b.position);
     S.ready.cats = true;
+    refilter(); // a locked category's family follows the tree
     changed('cats');
   }));
   unsub.push(onSnapshot(collection(db, 'users', me, 'reminders'), (s) => {
@@ -75,7 +90,7 @@ export function start(user) {
 export function stop() {
   unsub.forEach((u) => u());
   unsub = [];
-  S.notes.clear(); S.cats = []; S.reminders.clear(); S.places.clear(); S.placeRems.clear(); S.screens = [];
+  S.notes.clear(); S.all.clear(); S.cats = []; S.reminders.clear(); S.places.clear(); S.placeRems.clear(); S.screens = [];
   S.ready = { notes: false, cats: false };
 }
 
@@ -95,7 +110,7 @@ function parse(d, me) {
   return {
     id: d.id, owner: x.owner, mine, role: members[me] || (mine ? 'owner' : 'viewer'),
     title: x.title || '', color: x.color || 'Butter',
-    categoryId: pick('categoryId', x.folder || ''), pinned: !!pick('pinned', false), favorite: !!pick('favorite', false),
+    categoryId: pick('categoryId', x.folder || ''), pinned: !!pick('pinned', false), pinCat: pick('pinCat', '') || '', favorite: !!pick('favorite', false),
     archived: !!pick('archived', false), trashedAt: pick('trashedAt', null), position: Number(pick('position', 0)) || 0,
     createdAt: x.createdAt || 0, updatedAt: x.updatedAt || 0,
     members, people: x.people || {}, folder: x.folder || '', blocks,
@@ -109,6 +124,12 @@ const person = () => ({ n: S.user.displayName || (S.user.email || '').split('@')
 const blockMap = (b) => ({ o: b.o, type: b.type, text: b.text, done: !!b.done, indent: b.indent || 0, spans: b.spans || [], x: b.x || '', by: me() });
 
 /** Personal / shared meta fields (category, pin, …, title, colour). */
+/** Pinned on top in a view ('all', 'cat:<id>', …): pinned everywhere, or in that one category (pinned from inside it). */
+export const pinnedIn = (n, view) => n.pinned || (!!n.pinCat && view === 'cat:' + n.pinCat);
+/** The fields that pin / unpin [n] as seen from [view]: from a category, only there; unpinning clears both. */
+export const pinFields = (n, view) => pinnedIn(n, view) ? { pinned: false, pinCat: '' }
+  : view.startsWith('cat:') ? { pinCat: view.slice(4) } : { pinned: true, pinCat: '' };
+
 export async function setMeta(n, fields) {
   const args = [];
   let content = false;
@@ -137,7 +158,7 @@ export async function createNote({ title = '', blocks = null, color = null, cate
   const now = Date.now();
   const list = blocks || [{ id: uuid(), type: 'P', text: '', done: false, indent: 0, spans: [], x: '' }];
   list.forEach((b, i) => { b.o = i + 1; });
-  const minPos = Math.min(0, ...[...S.notes.values()].map((x) => x.position));
+  const minPos = Math.min(0, ...[...S.all.values()].map((x) => x.position));
   const cat = S.cats.find((c) => c.id === categoryId);
   await setDoc(doc(fb.db, 'notes', id), {
     title, color: color || COLORS[Math.floor(Math.random() * COLORS.length)], categoryId: categoryId || S.cats[0]?.id || '',

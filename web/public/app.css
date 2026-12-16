@@ -453,3 +453,20 @@ mark[data-h="Red"] { background: #FF8A7A66; } mark[data-h="Orange"] { background
 .twin-go > .ph { flex: none; color: var(--note-ink-2); font-size: 16px; }
 .twin-x { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: var(--note-ink-2); font-size: 15px; }
 .twin-x:hover { background: color-mix(in srgb, var(--note-ink) 9%, transparent); color: var(--note-ink); }
+
+/* ------------------------------------------------------------------ a category the phone locked on this computer */
+.nav-lock { font-size: 14px; color: var(--ink-3); display: inline-grid; place-items: center; }
+.nav-item.on .nav-lock { color: var(--ink-2); }
+.lk { text-align: center; padding: 11vh 20px 40px; color: var(--ink-2); display: flex; flex-direction: column; align-items: center; }
+.lk h3 { font-family: var(--font-display); font-weight: var(--display-weight); font-size: calc(26px * var(--display-scale)); color: var(--ink); margin: 18px 0 4px; text-wrap: balance; }
+.lk-sub { margin: 0 0 26px; }
+.lk-ico { width: 84px; height: 84px; border-radius: 28px; display: grid; place-items: center; font-size: 38px; background: var(--accent-soft); color: var(--accent); }
+.lk-field { position: relative; display: block; padding: 18px 26px; border-radius: 24px; background: var(--bg-2); cursor: text; }
+.lk-field:focus-within { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+.lk-input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; border: 0; caret-color: transparent; font-size: 16px; }
+.lk-dots { display: flex; gap: 18px; direction: ltr; }
+.lk-dot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--ink) 35%, transparent); transition: background var(--dur-fast), border-color var(--dur-fast), transform var(--dur-fast); }
+.lk-dot.on { background: var(--ink); border-color: var(--ink); transform: scale(1.08); }
+.lk-msg { min-height: 1.5em; margin: 14px 0 6px; font-size: 14px; color: var(--ink-2); }
+.lk-msg.bad { color: var(--danger, #d4493a); }
+.lk-bio { margin-top: 6px; }

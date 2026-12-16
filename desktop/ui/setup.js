@@ -5,6 +5,7 @@ import { P } from '../../web/src/platform.js';
 import { S, writeBlocks, toggleCheck, doneReminder, patchReminder, uuid, canEdit, between } from '../../web/src/model.js';
 import { h, $, icon, toast, haptic, animate, settings, hm, dayDiff, DAYS_FULL } from '../../web/src/ui.js';
 import { clean } from '../../web/src/rich.js';
+import { askFor } from '../../web/src/devlock.js';
 import { dueAt, parseRule, repeatText } from '../../web/src/repeat.js';
 import { invoke, listen, emitTo, SITE } from './tauri.js';
 
@@ -15,7 +16,13 @@ document.documentElement.classList.add('desktop');
 P.config = async () => (await fetch('./firebase.json')).json();
 
 const editor = () => import('../../web/src/editor.js');
-const openNote = async (id) => { await invoke('main_show'); (await editor()).openEditor(id); };
+const openNote = async (id) => {
+  await invoke('main_show');
+  // in a category the phone locked here: its lock first, then the note
+  const n = S.all.get(id);
+  if (!S.notes.get(id) && n) { askFor(id); (await import('../../web/src/main.js')).go('cat:' + n.categoryId); return; }
+  (await editor()).openEditor(id);
+};
 
 // ------------------------------------------------------------------ sign-in (browser → 127.0.0.1 → here)
 P.signIn = async (auth) => {
@@ -68,6 +75,7 @@ refreshWidgets();
 const TEXTY = new Set(['P', 'H1', 'H2', 'H3', 'Quote', 'Bullet', 'Num', 'Check', 'Divider']);
 function noteData(id) {
   const n = S.notes.get(id);
+  if (!n && S.all.get(id) && !S.all.get(id).trashedAt) return { id, locked: true };
   if (!n || n.trashedAt) return { missing: true };
   return {
     id: n.id, title: clean(n.title), color: n.color, canEdit: canEdit(n), shared: n.shared, pinned: n.pinned,
@@ -181,7 +189,7 @@ P.settings.push(() => {
     const name = (w) => (w.kind === 'today' ? 'תזכורות קרובות' : clean(S.notes.get(w.noteId)?.title) || 'פתק');
     wlist.replaceChildren(...list.map((w) => h('div.w-row', icon(w.kind === 'today' ? 'bell-ringing' : 'note'), h('span', name(w)),
       h('button.icon-btn.sm.press', { 'aria-label': 'הסרה', title: 'הסרה מהשולחן', on: { click: async () => { await invoke('widget_remove', { id: w.id }); paintW(); } } }, icon('x')))),
-    list.length ? null : h('p.set-text', 'אין עדיין. מוסיפים פתק מהתפריט שלו (קליק ימני) → "וידג׳ט על שולחן העבודה".'));
+    ...(list.length ? [] : [h('p.set-text', 'אין עדיין. מוסיפים פתק מהתפריט שלו (קליק ימני) → "וידג׳ט על שולחן העבודה".')]));
   };
   paintW();
 

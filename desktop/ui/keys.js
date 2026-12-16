@@ -1,8 +1,8 @@
 // Full keyboard control of the app window. The web app already has Esc (sheets, editor), Enter on a
 // card, "n" and "/"; these add the desktop ones. Nothing here fires while typing, except Ctrl+N/F.
-import { S, setMeta } from '../../web/src/model.js';
+import { S, setMeta, pinnedIn, pinFields } from '../../web/src/model.js';
 import { toast, sheet, haptic } from '../../web/src/ui.js';
-import { go, noteMenu } from '../../web/src/main.js';
+import { go, noteMenu, ui } from '../../web/src/main.js';
 import { invoke } from './tauri.js';
 import { keysList, addWidget } from './setup.js';
 
@@ -93,7 +93,7 @@ addEventListener('keydown', (e) => {
     setTimeout(() => focusCard(next && document.contains(next) ? next : cards()[0]), 200);
     return;
   }
-  if (ctrl && code === 'KeyP') { e.preventDefault(); setMeta(n, { pinned: !n.pinned }); toast(n.pinned ? 'שוחרר מהראש' : 'ננעץ בראש', { icon: 'push-pin' }); return; }
+  if (ctrl && code === 'KeyP') { e.preventDefault(); const was = pinnedIn(n, ui.view); setMeta(n, pinFields(n, ui.view)); toast(was ? 'שוחרר מהראש' : 'ננעץ בראש', { icon: 'push-pin' }); return; }
   if (ctrl && code === 'KeyD') { e.preventDefault(); addWidget('note', n.id); return; }
   if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); noteMenu(n); }
 });

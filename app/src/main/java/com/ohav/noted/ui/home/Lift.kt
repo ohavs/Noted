@@ -161,6 +161,8 @@ class LiftUi(
     val onAction: (String) -> Unit,
     val onColor: (NoteColor) -> Unit,
     val onDismiss: () -> Unit,
+    /** The stack's view, for what "pinned" means there ([NoteEntity.pinnedIn]). */
+    val pinView: String? = null,
 )
 
 @Composable
@@ -219,7 +221,7 @@ fun LiftLayer(lift: LiftState, ui: LiftUi) {
                 .softShadow { ShadowFrame(floatShadow.fade(lift.pop.value), 30.dp, noteFill) },
         ) {
             NoteCard(
-                n = n, blocks = ui.blocks, expanded = false,
+                n = n, blocks = ui.blocks, expanded = false, pinView = ui.pinView,
                 onFullHeight = {}, onClick = {}, onLongClick = {}, onToggleCheck = {}, onOpenEditor = {},
             )
         }
@@ -235,6 +237,7 @@ fun LiftLayer(lift: LiftState, ui: LiftUi) {
             }
             ActionMenu(
                 n,
+                pinned = n.pinnedIn(ui.pinView),
                 visible = lift.menu,
                 up = up,
                 modifier = Modifier
@@ -266,6 +269,7 @@ private val MenuDanger = Color(0xFFFF8B7A)
 @Composable
 private fun ActionMenu(
     n: NoteEntity,
+    pinned: Boolean,
     visible: Boolean,
     up: Boolean,
     modifier: Modifier,
@@ -328,9 +332,7 @@ private fun ActionMenu(
             Act("move", Ph.FolderSimple, Ph.FolderSimple, "קטגוריה"),
             Act("remind", Ph.Bell, Ph.Bell, "תזכורת"),
             Act("share", Ph.ShareNetwork, Ph.ShareNetwork, "שיתוף"),
-            Act("copy", Ph.Copy, Ph.Copy, "העתקה"),
-            Act("pin", Ph.PushPin, Ph.PushPinFill, if (n.pinned) "שחרור" else "נעיצה", n.pinned),
-            Act("fav", Ph.Star, Ph.StarFill, "מועדף", n.favorite),
+            Act("pin", Ph.PushPin, Ph.PushPinFill, if (pinned) "שחרור" else "נעיצה", pinned),
             Act("shade", Ph.Notification, Ph.NotificationFill, "בהתראות", com.ohav.noted.reminders.Shade.note(n.id) in shadeHeld),
             privacyAct,
             Act("archive", Ph.Archive, Ph.Archive, "ארכיון"),

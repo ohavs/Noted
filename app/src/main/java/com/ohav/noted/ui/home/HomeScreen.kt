@@ -182,9 +182,12 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
             }
             // shared notes (and a shared folder's) live in the shared tab and their own category, not in "all notes"
             shownCat == "all" -> notes.filterNot { it.inShared(tree) }
-            else -> tree.family(shownCat).let { fam -> notes.filter { it.categoryId in fam } }
+            // a pin made inside this category floats up here only (stable: order kept within each group)
+            else -> tree.family(shownCat).let { fam -> notes.filter { it.categoryId in fam }.sortedBy { !it.pinnedIn(shownCat) } }
         }
     }
+    // what "pinned" means on this stack: everywhere-pins, plus this category's own (none while searching)
+    val pinView = if (searching) null else shownCat
     val visible = lift.order?.let { ord ->
         val pos = ord.withIndex().associate { it.value to it.index }
         baseVisible.sortedBy { pos[it.id] ?: Int.MAX_VALUE }
@@ -392,12 +395,9 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
         val ids = listOf(n.id)
         when (a) {
             "pin" -> settleLift {
-                scope.launch { app.notes.setPinned(ids, !n.pinned) }
-                toasts.show(if (!n.pinned) "ננעץ בראש הערימה" else "השחרור בוצע", Ph.PushPinFill)
-            }
-            "fav" -> settleLift {
-                scope.launch { app.notes.setFavorite(ids, !n.favorite) }
-                toasts.show(if (!n.favorite) "נוסף למועדפים" else "הוסר מהמועדפים", Ph.StarFill)
+                val on = !n.pinnedIn(pinView)
+                scope.launch { app.notes.pinIn(ids, pinView, on) }
+                toasts.show(if (on) (if (pinView == null || pinView == "all") "ננעץ בראש כל הפתקים" else "ננעץ בראש הקטגוריה") else "השחרור בוצע", Ph.PushPinFill)
             }
             "move" -> settleLift { openMove(ids) }
             "archive" -> settleLift { archive(ids) }
@@ -407,10 +407,6 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
             "share" -> settleLift { com.ohav.noted.ui.share.openShareSheet(app, overlays, toasts, scope, n.id) }
             "lock" -> settleLift { com.ohav.noted.ui.lock.openPrivacySheet(app, overlays, lock, toasts, n) }
             "shade" -> settleLift { toggleShade(app, toasts, n) }
-            "copy" -> settleLift {
-                if (privacy.locked(n.id)) { haptics.reject(); toasts.show("הפתק נעול · פתחו אותו כדי להעתיק", Ph.LockFill); return@settleLift }
-                copyNote(app, toasts, n.title, blocksOf[n.id].orEmpty())
-            }
         }
     }
 
@@ -422,8 +418,8 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
             "move" -> openMove(ids)
             "delete" -> confirmDelete(ids)
             "pin" -> {
-                val all = ids.all { id -> notes.firstOrNull { it.id == id }?.pinned == true }
-                scope.launch { app.notes.setPinned(ids, !all) }
+                val all = ids.all { id -> notes.firstOrNull { it.id == id }?.pinnedIn(pinView) == true }
+                scope.launch { app.notes.pinIn(ids, pinView, !all) }
                 stopSelecting()
                 toasts.show(if (all) "השחרור בוצע" else "${ids.size} נעוצים למעלה", Ph.PushPinFill)
             }
@@ -442,6 +438,7 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
                 liftNote?.let { scope.launch { app.notes.setColor(listOf(it.id), col) } }
             },
             onDismiss = { settleLift() },
+            pinView = pinView,
         ),
     )
     DisposableEffect(overlays) {
@@ -768,6 +765,7 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
                         n = n,
                         blocks = blocksOf[n.id].orEmpty(),
                         expanded = n.id == shown,
+                        pinView = pinView,
                         onFullHeight = { h -> if (stack.fullHeights[n.id] != h) stack.fullHeights[n.id] = h },
                         onClick = {
                             when {
