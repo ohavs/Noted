@@ -71,6 +71,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // Robolectric (the widget probe) inflates the app's own layouts
+    testOptions { unitTests.isIncludeAndroidResources = true }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -115,4 +117,6 @@ dependencies {
     testImplementation(libs.junit)
     // the real org.json for JVM tests (android.jar only has stubs)
     testImplementation("org.json:json:20240303")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
 }

@@ -1,0 +1,28 @@
+name: Widget probe
+
+on:
+  push:
+    branches: ['ccr-*']
+    paths:
+      - 'app/src/test/java/com/ohav/noted/widget/**'
+      - 'app/src/main/java/com/ohav/noted/widget/**'
+      - '.github/workflows/widget-probe.yml'
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Render widget cards
+        env:
+          WIDGET_PROBE: '1'
+        run: ./gradlew --no-daemon :app:testGithubDebugUnitTest --tests '*WidgetProbeTest*' || true
+      - name: Tree
+        run: cat app/build/widget-probe.txt || find app/build/test-results -name '*.xml' -exec cat {} \;
