@@ -30,6 +30,8 @@ let hidden = () => false;
 function refilter() {
   S.notes = new Map([...S.all].filter(([, n]) => !hidden(n)));
 }
+/** In [S.all] but kept off this screen (a category locked on this computer). */
+export const isHidden = (id) => { const n = S.all.get(id); return !!n && hidden(n); };
 /** Keeps notes for which [fn] is true out of [S.notes] (and so out of every list, search and widget here). */
 export function setHidden(fn) {
   hidden = fn;
@@ -159,9 +161,12 @@ export async function createNote({ title = '', blocks = null, color = null, cate
   const list = blocks || [{ id: uuid(), type: 'P', text: '', done: false, indent: 0, spans: [], x: '' }];
   list.forEach((b, i) => { b.o = i + 1; });
   const minPos = Math.min(0, ...[...S.all.values()].map((x) => x.position));
+  // no category asked for ("all notes"): the first one this screen shows — never one locked here,
+  // or the new note would vanish the moment it lands
+  if (!categoryId) categoryId = S.cats.find((c) => !hidden({ categoryId: c.id }))?.id || '';
   const cat = S.cats.find((c) => c.id === categoryId);
   await setDoc(doc(fb.db, 'notes', id), {
-    title, color: color || COLORS[Math.floor(Math.random() * COLORS.length)], categoryId: categoryId || S.cats[0]?.id || '',
+    title, color: color || COLORS[Math.floor(Math.random() * COLORS.length)], categoryId,
     pinned: false, favorite: false, archived: false, trashedAt: null, position: minPos - 1, updatedAt: now,
     owner: me(), memberIds: [me()], members: { [me()]: 'owner' }, people: { [me()]: person() }, createdAt: now,
     blocks: Object.fromEntries(list.map((b) => [b.id, blockMap(b)])), by: me(), at: serverTimestamp(),

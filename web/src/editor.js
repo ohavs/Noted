@@ -1,7 +1,7 @@
 // The note editor: a panel in the note's colour that opens out of its card. Blocks are edited in
 // place (contenteditable per text block); every change is written per block, like the app does,
 // and changes from other devices flow in live without touching the line being typed.
-import { S, canEdit, setMeta, writeBlocks, sameBlock, uuid, between, sinkChecked, reorder, TEXT_TYPES, deleteForever, mediaURL, remId, uploadMedia, newMediaName, primeURL } from './model.js';
+import { S, isHidden, canEdit, setMeta, writeBlocks, sameBlock, uuid, between, sinkChecked, reorder, TEXT_TYPES, deleteForever, mediaURL, remId, uploadMedia, newMediaName, primeURL } from './model.js';
 import { h, $, $$, icon, animate, toast, haptic, sheet, fmtRel } from './ui.js';
 import { toHTML, fromDOM, clean, esc, INKS, INK_NAMES } from './rich.js';
 import { noteMenu, CHECK_SVG, longPress } from './main.js';
@@ -24,9 +24,17 @@ export function openEditor(id, from, { fresh = false, replace = false } = {}) {
   const layer = h('div.layer.ed-layer', scrim, panel);
   $('#overlay').append(layer);
   ed = { id, panel, layer, scrim, from, fresh, readOnly, blocks: [], saved: new Map(), dirty: new Set(), removed: new Set(), title: '', titleDirty: false, timer: 0, focusId: null };
+  const me = ed;
+  const until = Date.now() + 8000;
   const wait = () => {
+    if (ed !== me) return;
     const nn = S.notes.get(id);
-    if (!nn) { setTimeout(wait, 60); return; }
+    if (!nn) {
+      if (Date.now() < until && !isHidden(id)) { setTimeout(wait, 60); return; }
+      closeEditor();
+      toast(isHidden(id) ? 'הפתק בקטגוריה נעולה במחשב הזה' : 'הפתק לא נפתח — נסו שוב', { icon: 'warning-circle' });
+      return;
+    }
     load(nn);
     build();
     openAnim();
@@ -69,7 +77,7 @@ export async function closeEditor({ fromHistory = false } = {}) {
   if (!fromHistory && history.state?.editor) history.back();
   dropEmptyLists(e);
   await flush(e).catch(() => {});
-  const n = S.notes.get(e.id);
+  const n = S.all.get(e.id);
   // a new note closed with nothing in it is gone, like in the app
   const blank = n && !clean(n.title).trim() && n.blocks.every((b) => TEXT_TYPES.has(b.type) && !clean(b.text).trim());
   if (e.fresh && blank) deleteForever(n).catch(() => {});
@@ -80,7 +88,8 @@ export async function closeEditor({ fromHistory = false } = {}) {
   const frames = to && to.width && to.bottom > 0 && to.top < innerHeight
     ? [{ transform: 'none', opacity: 1 }, { transform: `translate(${to.left + to.width / 2 - (r.left + r.width / 2)}px, ${to.top + to.height / 2 - (r.top + r.height / 2)}px) scale(${to.width / r.width}, ${to.height / r.height})`, opacity: 0.4 }]
     : [{ transform: 'none', opacity: 1 }, { transform: 'translateY(30px) scale(.96)', opacity: 0 }];
-  animate($('.ed-inner', e.panel), [{ opacity: 1 }, { opacity: 0 }], 'glide', { duration: 160 });
+  const inner = $('.ed-inner', e.panel); // not there when it closed before it loaded
+  if (inner) animate(inner, [{ opacity: 1 }, { opacity: 0 }], 'glide', { duration: 160 });
   animate(e.panel, frames, 'glide').finished.then(() => e.layer.remove()).catch(() => e.layer.remove());
 }
 
@@ -855,9 +864,14 @@ async function flush(e) {
 
 /** Another device changed the note: take in every line not being edited here. */
 function onRemote(what) {
-  if (!ed || (what !== 'notes' && what !== 'reminders')) return;
+  if (!ed || !ed.n || (what !== 'notes' && what !== 'reminders')) return;
   const n = S.notes.get(ed.id);
-  if (!n) { closeEditor(); toast('הפתק נמחק ממכשיר אחר', { icon: 'trash' }); return; }
+  if (!n) {
+    const locked = isHidden(ed.id);
+    closeEditor();
+    toast(locked ? 'הקטגוריה ננעלה במחשב הזה' : 'הפתק נמחק ממכשיר אחר', { icon: locked ? 'lock-simple' : 'trash' });
+    return;
+  }
   const prevRole = ed.readOnly;
   ed.n = n;
   ed.readOnly = !canEdit(n);

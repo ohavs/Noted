@@ -23,6 +23,9 @@ class NotesRepository(private val db: NotedDatabase) {
     /** Every note on the device, binned ones too. */
     suspend fun allIds(): Set<String> = dao.all().mapTo(HashSet()) { it.id }
 
+    /** Notes made on this phone since launch: only these count as "your new note" for +. */
+    val madeHere: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
+
     suspend fun create(categoryId: String, color: NoteColor, title: String = "", blocks: List<Block> = emptyList()): NoteEntity {
         val now = System.currentTimeMillis()
         val note = NoteEntity(
@@ -31,6 +34,7 @@ class NotesRepository(private val db: NotedDatabase) {
             position = (dao.minPosition() ?: 0.0) - 1.0, createdAt = now, updatedAt = now,
         )
         dao.upsert(note)
+        madeHere += note.id
         return note
     }
 

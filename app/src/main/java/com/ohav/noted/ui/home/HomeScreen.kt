@@ -604,7 +604,8 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
         end = { open, v -> chrome.editor.letGo(open, v) },
     )
     fun addNote() {
-        val draft = notes.firstOrNull { it.isBlankDraft(blocksOf[it.id].orEmpty()) }
+        // a blank note another device just made is that device's draft, not ours to take over
+        val draft = notes.firstOrNull { it.id in app.notes.madeHere && it.isBlankDraft(blocksOf[it.id].orEmpty()) }
         if (draft != null) {
             if (shownCat != "all" && draft.categoryId !in tree.family(shownCat)) cat = "all"
             focusNew = draft.id
