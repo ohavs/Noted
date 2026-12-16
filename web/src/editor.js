@@ -139,12 +139,11 @@ function row(b) {
       on: { input: () => onInput(b, t), keydown: (e) => keys(e, b, t), focus: () => { ed.focusId = b.id; }, blur: () => { if (ed?.focusId === b.id) ed.focusId = null; leftRow(b); }, paste: (e) => paste(e, b, t) },
     });
     r.append(t);
-    const lp = linePics(b);
-    if (lp) { r.append(lp); r.classList.add('has-pics'); }
-    // the text no longer fills a line with pictures: a click in its empty rest still writes on it
-    r.addEventListener('mousedown', (e) => { if (e.target === r && !ed.readOnly && r.classList.contains('has-pics')) { e.preventDefault(); focusBlock(b.id, b.text.length); } });
     // a ticked line offers its own × (always visible, also on touch where row-tools stay hidden)
     if (b.type === 'Check' && !ed.readOnly) r.append(h('button.done-x.press', { 'aria-label': 'מחיקת השורה', 'data-scale': '.8', on: { click: () => removeBlock(b, true) } }, icon('x')));
+    // the line's pictures: at its far edge, one column for every line (past a ticked line's ×)
+    const lp = linePics(b);
+    if (lp) r.append(lp);
     if (!ed.readOnly) r.append(h('div.row-tools',
       h('button.row-tool.press', { 'aria-label': 'מחיקת השורה', title: 'מחיקת השורה', on: { click: () => removeBlock(b, true) } }, icon('x')),
     ));
@@ -275,8 +274,7 @@ function redrawPics(b) {
   if (!r) return;
   r.querySelector(':scope > .line-pics')?.remove();
   const lp = linePics(b);
-  if (lp) r.querySelector(':scope > .ed-text').after(lp);
-  r.classList.toggle('has-pics', !!lp);
+  if (lp) r.insertBefore(lp, r.querySelector(':scope > .row-tools'));
   return lp;
 }
 

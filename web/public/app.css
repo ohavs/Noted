@@ -267,8 +267,7 @@ mark[data-h="Red"] { background: #FF8A7A66; } mark[data-h="Orange"] { background
 .lb-count { position: absolute; bottom: 12px; padding: 3px 10px; border-radius: 99px; background: rgb(0 0 0 / .45); color: #fff; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .lb-count:empty { display: none; }
 /* a line's own pictures: a small tilted stack at its end, spread on hover, each draggable to another line */
-.ed-row.has-pics .ed-text { flex: 0 1 auto; min-width: 24px; }
-.line-pics { flex: none; display: flex; align-items: center; margin-block: -2px; padding-inline: 4px; margin-inline-end: auto; }
+.line-pics { flex: none; display: flex; align-items: center; margin-block: -2px; padding-inline: 4px; }
 .line-pic { position: relative; flex: none; width: 32px; height: 32px; border-radius: 9px; cursor: grab; background: color-mix(in srgb, var(--note-ink) 10%, transparent);
   box-shadow: 0 0 0 2px var(--paper, var(--bg)), 0 3px 10px rgb(0 0 0 / .18); z-index: calc(20 - var(--i));
   rotate: calc(var(--i) * 7deg); transition: margin var(--dur-glide) var(--ease-glide), rotate var(--dur-glide) var(--ease-glide), scale var(--dur-touch) var(--ease-touch); }
