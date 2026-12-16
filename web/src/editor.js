@@ -1,7 +1,7 @@
 // The note editor: a panel in the note's colour that opens out of its card. Blocks are edited in
 // place (contenteditable per text block); every change is written per block, like the app does,
 // and changes from other devices flow in live without touching the line being typed.
-import { S, canEdit, setMeta, writeBlocks, sameBlock, uuid, between, sinkChecked, reorder, TEXT_TYPES, deleteForever, mediaURL, remId } from './model.js';
+import { S, canEdit, setMeta, writeBlocks, sameBlock, uuid, between, sinkChecked, reorder, TEXT_TYPES, deleteForever, mediaURL, remId, uploadMedia, newMediaName, primeURL } from './model.js';
 import { h, $, $$, icon, animate, toast, haptic, sheet, fmtRel } from './ui.js';
 import { toHTML, fromDOM, clean, esc, INKS, INK_NAMES } from './rich.js';
 import { noteMenu, CHECK_SVG, longPress } from './main.js';
@@ -19,7 +19,7 @@ export function openEditor(id, from, { fresh = false, replace = false } = {}) {
   const n = S.notes.get(id);
   if (!n && !fresh) return;
   const readOnly = n ? !canEdit(n) : false;
-  const panel = h('div.editor', { role: 'dialog', 'aria-modal': 'true' });
+  const panel = h('div.editor', { role: 'dialog', 'aria-modal': 'true', on: { dragover: onDragOver, dragleave: onDragLeave, drop: onDrop } });
   const scrim = h('div.scrim.ed-scrim', { on: { click: () => closeEditor() } });
   const layer = h('div.layer.ed-layer', scrim, panel);
   $('#overlay').append(layer);
@@ -88,7 +88,7 @@ export async function closeEditor({ fromHistory = false } = {}) {
 
 function build() {
   const { panel, n, readOnly } = ed;
-  panel.style.background = `var(--n-${n.color.toLowerCase()})`;
+  panel.style.background = `var(--n-${n.color.toLowerCase()})`; panel.style.setProperty('--paper', `var(--n-${n.color.toLowerCase()})`);
   const rem = S.reminders.get(remId(n.id));
   const prem = S.placeRems.get(remId(n.id));
   panel.replaceChildren(h('div.ed-inner',
@@ -139,6 +139,10 @@ function row(b) {
       on: { input: () => onInput(b, t), keydown: (e) => keys(e, b, t), focus: () => { ed.focusId = b.id; }, blur: () => { if (ed?.focusId === b.id) ed.focusId = null; leftRow(b); }, paste: (e) => paste(e, b, t) },
     });
     r.append(t);
+    const lp = linePics(b);
+    if (lp) { r.append(lp); r.classList.add('has-pics'); }
+    // the text no longer fills a line with pictures: a click in its empty rest still writes on it
+    r.addEventListener('mousedown', (e) => { if (e.target === r && !ed.readOnly && r.classList.contains('has-pics')) { e.preventDefault(); focusBlock(b.id, b.text.length); } });
     // a ticked line offers its own × (always visible, also on touch where row-tools stay hidden)
     if (b.type === 'Check' && !ed.readOnly) r.append(h('button.done-x.press', { 'aria-label': 'מחיקת השורה', 'data-scale': '.8', on: { click: () => removeBlock(b, true) } }, icon('x')));
     if (!ed.readOnly) r.append(h('div.row-tools',
@@ -163,9 +167,12 @@ function media(b) {
     case 'Divider': return h('hr.ed-hr');
     case 'Images': {
       const strip = h('div.ed-imgs');
-      (x.pics || []).forEach((p) => {
-        const img = h('img.ed-img', { alt: '', loading: 'lazy', style: { aspectRatio: String(p.r || 1) } });
-        const box = h('button.ed-img-box.press', { 'data-scale': '.97', on: { click: () => img.src && lightbox(img.src) } }, img);
+      (x.pics || []).forEach((p, i) => {
+        const img = h('img.ed-img', { alt: '', loading: 'lazy', draggable: 'false', style: { aspectRatio: String(p.r || 1) } });
+        const box = h('button.ed-img-box.press', {
+          'data-scale': '.97', draggable: ed.readOnly ? 'false' : 'true', title: ed.readOnly ? '' : 'גוררים לשורה כדי לצרף אליה',
+          on: { click: () => gallery(b, i), dragstart: (e) => dragPic(e, b, i), dragend: dragDone },
+        }, img);
         mediaURL(n, b, p.f).then((u) => { if (u) img.src = u; else box.classList.add('missing'); });
         strip.append(box);
       });
@@ -202,10 +209,237 @@ function media(b) {
 }
 const fmtDur = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
-function lightbox(src) {
-  const s = sheet(null, h('img.lightbox', { src, alt: '' }), { wide: true });
+/** Full size, paging through the block's / line's pictures (arrows, ← →). */
+function gallery(b, at) {
+  const pics = picsOf(b);
+  if (!pics.length) return;
+  const n = ed.n;
+  let i = Math.max(0, Math.min(at, pics.length - 1));
+  const img = h('img.lightbox', { alt: '' });
+  const count = h('span.lb-count');
+  const show = (k) => {
+    i = (k + pics.length) % pics.length;
+    count.textContent = pics.length > 1 ? `${i + 1} / ${pics.length}` : '';
+    mediaURL(n, b, pics[i].f).then((u) => { if (u) img.src = u; });
+    animate(img, [{ opacity: 0.4, transform: 'scale(.98)' }, { opacity: 1, transform: 'none' }], 'glide');
+  };
+  const nav = (d, ic, label) => pics.length > 1 ? h('button.lb-nav.press', { 'aria-label': label, on: { click: () => { haptic('tick'); show(i + d); } } }, icon(ic, true)) : null;
+  const s = sheet(null, h('div.lb-wrap', nav(-1, 'caret-right', 'הקודמת'), img, nav(1, 'caret-left', 'הבאה'), count), { wide: true });
   s.card.classList.add('lightbox-card');
+  const key = (e) => {
+    if (!s.card.isConnected) { removeEventListener('keydown', key, true); return; }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); show(i + 1); } else if (e.key === 'ArrowRight') { e.preventDefault(); show(i - 1); }
+  };
+  addEventListener('keydown', key, true);
+  show(i);
 }
+
+// ------------------------------------------------------------------ pictures: a line's own, paste, drop, drag between lines
+
+const MAX_LINE_PICS = 8;
+const xOf = (b) => { try { return b.x ? JSON.parse(b.x) : {}; } catch { return {}; } };
+const picsOf = (b) => (Array.isArray(xOf(b).pics) ? xOf(b).pics : []);
+
+/** Sets a block's pictures; a line keeps its other payload (quantity, department) and loses `pics` when none are left. */
+function setPics(b, pics) {
+  const o = xOf(b);
+  if (pics.length) o.pics = pics.slice(0, TEXT_TYPES.has(b.type) ? MAX_LINE_PICS : 99); else delete o.pics;
+  b.x = Object.keys(o).length ? JSON.stringify(o) : '';
+  markDirty(b);
+}
+
+/** A line's pictures: a little fanned stack at its end; hover spreads them, each can be dragged to another line. */
+function linePics(b) {
+  const pics = picsOf(b);
+  if (!pics.length) return null;
+  const box = h('div.line-pics', { style: { '--n': pics.length } });
+  pics.forEach((p, i) => {
+    const img = h('img', { alt: '', draggable: 'false', loading: 'lazy' });
+    const th = h('div.line-pic', {
+      draggable: ed.readOnly ? 'false' : 'true', role: 'button', tabindex: '0', 'aria-label': 'תמונה של השורה',
+      title: ed.readOnly ? '' : 'גוררים לשורה אחרת כדי להעביר',
+      style: { '--i': i },
+      on: { click: () => gallery(b, i), keydown: (e) => { if (e.key === 'Enter') gallery(b, i); }, dragstart: (e) => dragPic(e, b, i), dragend: dragDone },
+    }, img, ed.readOnly ? null : h('button.line-pic-x.press', { 'aria-label': 'הסרת התמונה מהשורה', 'data-scale': '.8', on: { click: (e) => { e.stopPropagation(); takePic(b, i); } } }, icon('x')));
+    mediaURL(ed.n, b, p.f).then((u) => { if (u) img.src = u; else th.classList.add('missing'); });
+    box.append(th);
+  });
+  return box;
+}
+
+function rowOf(b) { return ed.panel.querySelector(`.ed-row[data-id="${b.id}"]`); }
+
+/** Redraws only the pictures of a line (keeps the caret where it is). */
+function redrawPics(b) {
+  const r = rowOf(b);
+  if (!r) return;
+  r.querySelector(':scope > .line-pics')?.remove();
+  const lp = linePics(b);
+  if (lp) r.querySelector(':scope > .ed-text').after(lp);
+  r.classList.toggle('has-pics', !!lp);
+  return lp;
+}
+
+function takePic(b, i) {
+  const before = picsOf(b);
+  setPics(b, before.filter((_, k) => k !== i));
+  redrawPics(b);
+  haptic('medium');
+  toast('התמונה הוסרה מהשורה', { icon: 'image', action: 'ביטול', onAction: () => { if (!ed || !blockOf(b.id)) return; setPics(b, before); redrawPics(b); } });
+}
+
+/** An image file → WebP (or PNG where the browser can't), at most [max] px on its long side. */
+async function encode(file, max) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const w = Math.max(1, Math.round(bmp.width * k)), hh = Math.max(1, Math.round(bmp.height * k));
+  const c = document.createElement('canvas');
+  c.width = w; c.height = hh;
+  c.getContext('2d').drawImage(bmp, 0, 0, w, hh);
+  bmp.close?.();
+  let blob = await new Promise((res) => c.toBlob(res, 'image/webp', 0.78));
+  if (!blob || blob.type !== 'image/webp') blob = await new Promise((res) => c.toBlob(res, 'image/png'));
+  return { blob, r: Math.round((w / hh) * 1000) / 1000, ext: blob.type === 'image/webp' ? 'webp' : 'png' };
+}
+
+const imagesIn = (dt) => [...(dt?.files || [])].filter((f) => f.type.startsWith('image/'));
+
+/**
+ * Pictures into a line (small at its end) or, with no line, into an image block at the end of
+ * the note. Shown at once from memory; the upload runs on (also after the editor closes).
+ */
+async function addPics(target, files, at = null) {
+  if (!ed || !files.length) return;
+  if (ed.readOnly) { toast('יש לך הרשאת צפייה בפתק הזה', { icon: 'eye' }); return; }
+  const line = target && TEXT_TYPES.has(target.type) ? target : null;
+  const room = line ? MAX_LINE_PICS - picsOf(line).length : 12;
+  if (room <= 0) { haptic('reject'); toast(`לשורה יש כבר ${MAX_LINE_PICS} תמונות`, { icon: 'images' }); return; }
+  const e = ed;
+  let made;
+  try {
+    made = await Promise.all(files.slice(0, room).map(async (f) => {
+      const { blob, r, ext } = await encode(f, line ? 1280 : 1920);
+      const name = newMediaName(ext);
+      primeURL(name, URL.createObjectURL(blob));
+      return { name, blob, pic: { f: name, r, doc: false } };
+    }));
+  } catch { toast('לא הצלחתי לקרוא את התמונה', { icon: 'warning-circle' }); return; }
+  if (ed !== e) return;
+  const pics = made.map((m) => m.pic);
+  if (line) {
+    setPics(line, [...picsOf(line), ...pics]);
+    const lp = redrawPics(line);
+    lp?.querySelectorAll('.line-pic').forEach((el, k, all) => { if (k >= all.length - pics.length) flyIn(el, at); });
+  } else {
+    const last = ed.blocks.at(-1);
+    const nb = { id: uuid(), type: 'Images', text: '', spans: [], indent: 0, done: false, x: JSON.stringify({ pics }), o: (last?.o ?? 0) + 1 };
+    ed.blocks.push(nb);
+    const r = row(nb);
+    $('.ed-blocks', ed.panel).append(r);
+    animate(r, [{ opacity: 0, transform: 'translateY(8px) scale(.98)' }, { opacity: 1, transform: 'none' }], 'touch');
+    r.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    markDirty(nb);
+  }
+  haptic('confirm');
+  const failed = (await Promise.all(made.map((m) => uploadMedia(m.name, m.blob).then(() => false, () => true)))).some(Boolean);
+  if (failed) toast('התמונה לא הועלתה — אין חיבור?', { icon: 'cloud-slash' });
+}
+
+function pickPics() {
+  if (ed?.readOnly) { toast('יש לך הרשאת צפייה בפתק הזה', { icon: 'eye' }); return; }
+  const target = current();
+  const inp = h('input', { type: 'file', accept: 'image/*', multiple: true, style: { display: 'none' } });
+  inp.addEventListener('change', () => { addPics(target && blockOf(target.id), [...inp.files]); inp.remove(); });
+  document.body.append(inp);
+  inp.click();
+}
+
+// drag: a picture (of a line or an image block) onto another line; image files from outside onto any line
+let dragging = null;
+function dragPic(e, b, i) {
+  if (ed.readOnly) { e.preventDefault(); return; }
+  dragging = { from: b.id, i };
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/x-noted-pic', `${b.id}:${i}`);
+  const img = e.currentTarget.querySelector('img');
+  if (img?.complete && img.naturalWidth) e.dataTransfer.setDragImage(img, 24, 24);
+  ed.panel.classList.add('dragging-pic');
+  haptic('light');
+}
+function dragDone() { dragging = null; ed?.panel.classList.remove('dragging-pic'); $$('.drop-on', ed?.panel).forEach((el) => el.classList.remove('drop-on')); }
+
+function dropRow(e) {
+  const r = e.target.closest?.('.ed-row');
+  const b = r && blockOf(r.dataset.id);
+  return b && TEXT_TYPES.has(b.type) ? r : null;
+}
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+
+function onDragOver(e) {
+  if (!ed || ed.readOnly || (!dragging && !hasFiles(e))) return;
+  e.preventDefault();
+  const r = dropRow(e);
+  e.dataTransfer.dropEffect = dragging ? (r && r.dataset.id !== dragging.from ? 'move' : 'none') : 'copy';
+  $$('.drop-on', ed.panel).forEach((el) => { if (el !== r) el.classList.remove('drop-on'); });
+  if (r && !r.classList.contains('drop-on') && (!dragging || r.dataset.id !== dragging.from)) { r.classList.add('drop-on'); haptic('tick'); }
+}
+function onDragLeave(e) { if (ed && !ed.panel.contains(e.relatedTarget)) $$('.drop-on', ed.panel).forEach((el) => el.classList.remove('drop-on')); }
+
+function onDrop(e) {
+  if (!ed || ed.readOnly) return;
+  const r = dropRow(e);
+  const to = r && blockOf(r.dataset.id);
+  if (dragging) {
+    e.preventDefault();
+    const { from, i } = dragging;
+    dragDone();
+    const src = blockOf(from);
+    if (!src || !to || to.id === from) return;
+    movePic(src, i, to, { x: e.clientX, y: e.clientY });
+    return;
+  }
+  const files = imagesIn(e.dataTransfer);
+  if (!files.length) return;
+  e.preventDefault();
+  $$('.drop-on', ed.panel).forEach((el) => el.classList.remove('drop-on'));
+  // on a line: into it; anywhere else in the note: an image block at the bottom
+  addPics(to, files, to ? { x: e.clientX, y: e.clientY } : null);
+}
+
+function movePic(src, i, to, at = null) {
+  const pics = picsOf(src);
+  const p = pics[i];
+  if (!p) return;
+  if (picsOf(to).length >= MAX_LINE_PICS) { haptic('reject'); toast(`לשורה יש כבר ${MAX_LINE_PICS} תמונות`, { icon: 'images' }); return; }
+  setPics(to, [...picsOf(to), p]);
+  const rest = pics.filter((_, k) => k !== i);
+  if (TEXT_TYPES.has(src.type)) { setPics(src, rest); redrawPics(src); } else if (rest.length) { setPics(src, rest); rowOf(src)?.replaceWith(row(src)); } else removeBlock(src, false);
+  const lp = redrawPics(to);
+  const el = lp?.querySelector('.line-pic:last-child');
+  if (el) flyIn(el, at);
+  haptic('confirm');
+}
+
+/** A picture landing in its line: from where it was dropped (big, tilted) down into its small place. */
+function flyIn(el, at) {
+  const r = el.getBoundingClientRect();
+  const from = at ? `translate(${at.x - (r.left + r.width / 2)}px, ${at.y - (r.top + r.height / 2)}px) scale(2.2) rotate(-6deg)` : 'scale(.4) rotate(-8deg)';
+  animate(el, [{ opacity: at ? 0.85 : 0, transform: from }, { opacity: 1, transform: 'none' }], 'touch');
+}
+
+// image files dropped anywhere else must not open in the window instead of the app
+addEventListener('dragover', (e) => { if (hasFiles(e) && !e.defaultPrevented) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } });
+addEventListener('drop', (e) => { if (hasFiles(e) && !e.defaultPrevented) e.preventDefault(); });
+
+// a picture pasted with no line taking it (caret in the title, or nowhere): an image block at the end
+addEventListener('paste', (e) => {
+  if (!ed || ed.readOnly || e.defaultPrevented || document.querySelector('#overlay .layer:not(.ed-layer)')) return;
+  if (e.target.closest?.('.ed-text')) return;
+  const files = imagesIn(e.clipboardData);
+  if (!files.length || (e.clipboardData.getData('text/plain') || '').trim()) return;
+  e.preventDefault();
+  addPics(null, files);
+});
 
 function toolbar() {
   const t = (ic, label, f) => h('button.tool.press', { 'aria-label': label, title: label, 'data-scale': '.86', on: { mousedown: (e) => e.preventDefault(), click: f } }, icon(ic));
@@ -227,6 +461,10 @@ function toolbar() {
       t('text-strikethrough', 'קו חוצה', () => inline('strikeThrough')),
       t('highlighter', 'מרקר', () => paintPick('h')),
       t('palette', 'צבע טקסט', () => paintPick('c')),
+    ),
+    h('span.tools-sep'),
+    h('div.tools-group',
+      t('image', 'תמונה לשורה (או הדבקה / גרירה)', pickPics),
     ),
   );
 }
@@ -345,6 +583,9 @@ function onInput(b, el) {
 }
 
 function paste(e, b, el) {
+  // a picture (and no text with it — a spreadsheet's cells come with a picture of themselves): onto this line
+  const files = imagesIn(e.clipboardData);
+  if (files.length && !(e.clipboardData.getData('text/plain') || '').trim()) { e.preventDefault(); addPics(b, files); return; }
   const txt = e.clipboardData?.getData('text/plain');
   if (txt == null) return;
   e.preventDefault();
@@ -623,7 +864,7 @@ function onRemote(what) {
   ed.n = n;
   ed.readOnly = !canEdit(n);
   if (what === 'reminders' || prevRole !== ed.readOnly) { const f = ed.focusId; build(); if (f) focusBlock(f, 0); return; }
-  ed.panel.style.background = `var(--n-${n.color.toLowerCase()})`;
+  ed.panel.style.background = `var(--n-${n.color.toLowerCase()})`; ed.panel.style.setProperty('--paper', `var(--n-${n.color.toLowerCase()})`); panel.style.setProperty('--paper', `var(--n-${n.color.toLowerCase()})`);
   if (!ed.titleDirty && document.activeElement !== $('.ed-title', ed.panel) && n.title !== ed.title) { ed.title = n.title; $('.ed-title', ed.panel).innerHTML = esc(clean(n.title)); }
   const remote = new Map(n.blocks.map((b) => [b.id, b]));
   let structure = false;

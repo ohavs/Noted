@@ -305,6 +305,12 @@ function avatars(n) {
 
 export const CHECK_SVG = '<svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg>';
 
+/** A line with pictures of its own: a small mark on the card (they open in the note). */
+function linePicMark(b) {
+  let k = 0; try { k = (JSON.parse(b.x || '{}').pics || []).length; } catch { /* */ }
+  return k ? h('span.cb-pic', { title: k > 1 ? `${k} תמונות` : 'תמונה' }, icon('image', true), k > 1 ? String(k) : null) : null;
+}
+
 function cardBlock(n, b) {
   const html = toHTML(clean(b.text), b.spans);
   switch (b.type) {
@@ -320,6 +326,7 @@ function cardBlock(n, b) {
       const row = h(`div.cb-check${b.done ? '.done' : ''}`, { style: { paddingInlineStart: b.indent * 18 + 'px' } },
         h('button.chk.press', { 'aria-label': 'סימון', 'data-scale': '.8', html: CHECK_SVG }),
         h('span', { html }),
+        linePicMark(b),
         n.role === 'viewer' ? null : h('button.done-x.press', { 'aria-label': 'מחיקת השורה', 'data-scale': '.8', on: { click: (e) => { e.stopPropagation(); haptic('medium'); deleteLine(n, b); } } }, icon('x')));
       const chk = row.querySelector('.chk');
       longPress(chk, () => deleteLine(n, b), () => {

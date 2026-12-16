@@ -5,7 +5,7 @@ import {
   collection, doc, query, where, onSnapshot, setDoc, updateDoc, deleteDoc, serverTimestamp,
   deleteField, FieldPath, getDoc,
 } from 'firebase/firestore';
-import { ref as sref, getDownloadURL } from 'firebase/storage';
+import { ref as sref, getDownloadURL, uploadBytes } from 'firebase/storage';
 import { httpsCallable } from 'firebase/functions';
 import { fb } from './fb.js';
 import { sameSpans } from './rich.js';
@@ -326,10 +326,21 @@ export async function mediaURL(n, b, name) {
     for (const u of tries) {
       try { return await getDownloadURL(sref(fb.storage, `users/${u}/media/${name}`)); } catch { /* next */ }
     }
+    urls.delete(key); // not there yet (still on its way from the phone): ask again next time
     return null;
   })();
   urls.set(key, p);
   return p;
+}
+
+/** A media file name like the app's: 20 hex chars + extension. */
+export const newMediaName = (ext) => [...crypto.getRandomValues(new Uint8Array(10))].map((x) => x.toString(16).padStart(2, '0')).join('') + '.' + ext;
+/** Shows a file just made here from memory until (and after) it's uploaded. */
+export const primeURL = (name, url) => urls.set(name, Promise.resolve(url));
+/** Into my media folder, where the app looks for whatever I added. */
+export async function uploadMedia(name, blob) {
+  if (!fb.storage || !S.user) throw new Error('no storage');
+  await uploadBytes(sref(fb.storage, `users/${me()}/media/${name}`), blob, { contentType: blob.type });
 }
 
 // ------------------------------------------------------------------ screens (TV)
