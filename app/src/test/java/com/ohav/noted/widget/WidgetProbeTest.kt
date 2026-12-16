@@ -92,7 +92,7 @@ class WidgetProbeTest {
         val c = WColors(AppSettings())
         render("cards in a Column", object : GlanceAppWidget() {
             override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent {
-                Column(GlanceModifier.fillMaxWidth()) { notes.take(2).forEach { Card(it, c, LocalContext.current) } }
+                Column(GlanceModifier.fillMaxWidth()) { notes.forEach { Card(it, c, LocalContext.current) } }
             }
         })
         render("cards in a LazyColumn", object : GlanceAppWidget() {

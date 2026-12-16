@@ -69,6 +69,7 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
+import androidx.glance.layout.wrapContentHeight
 import androidx.glance.state.GlanceStateDefinition
 import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.text.FontWeight
@@ -229,7 +230,9 @@ internal fun RText(
             setTextColor(id, color.now(context).toArgb())
         }
     }
-    AndroidRemoteViews(rv, modifier)
+    // Glance's frame around foreign views defaults to match_parent height (API 33+): without an explicit
+    // wrap, the first line in a column took the whole card and the rows below it got no height at all
+    AndroidRemoteViews(rv, GlanceModifier.wrapContentHeight().then(modifier))
 }
 
 @Composable
