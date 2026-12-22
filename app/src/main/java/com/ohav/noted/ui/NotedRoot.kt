@@ -131,13 +131,16 @@ fun NotedRoot(app: NotedApp, openNote: MutableState<String?>, invite: MutableSta
     var screen by rememberSaveable { mutableStateOf("main") }
     // categories open from settings or from home; back returns to whichever it was
     var catsFrom by rememberSaveable { mutableStateOf("main") }
+    // so do the archive and the bin
+    var shelfFrom by rememberSaveable { mutableStateOf("settings") }
+    fun openShelf(s: Shelf, from: String) { shelfFrom = from; screen = if (s == Shelf.Trash) "trash" else "archive" }
     val toasts = remember { ToastState() }
     val overlays = remember { Overlays() }
     val lock = remember { com.ohav.noted.ui.lock.LockState() }
     val privFlags by app.privacy.flags.collectAsStateWithLifecycle()
     val privacy = com.ohav.noted.ui.lock.PrivacyView(privFlags, app.privacy.unlocked)
     BackHandler(enabled = screen != "main") {
-        screen = when (screen) { "categories" -> catsFrom; "archive", "trash" -> "settings"; else -> "main" }
+        screen = when (screen) { "categories" -> catsFrom; "archive", "trash" -> shelfFrom; else -> "main" }
     }
     // a reminder notification was tapped: back to the main screen, where the note opens
     LaunchedEffect(openNote.value, invite.value) { if (openNote.value != null || invite.value != null) screen = "main" }
@@ -203,12 +206,12 @@ fun NotedRoot(app: NotedApp, openNote: MutableState<String?>, invite: MutableSta
             when (s) {
                 "settings" -> SettingsScreen(
                     app, toasts, onBack = { screen = "main" }, onCategories = { catsFrom = "settings"; screen = "categories" },
-                    onShelf = { screen = if (it == Shelf.Trash) "trash" else "archive" },
+                    onShelf = { openShelf(it, "settings") },
                 )
-                "archive" -> ShelfScreen(app, toasts, Shelf.Archive, onBack = { screen = "settings" })
-                "trash" -> ShelfScreen(app, toasts, Shelf.Trash, onBack = { screen = "settings" })
+                "archive" -> ShelfScreen(app, toasts, Shelf.Archive, onBack = { screen = shelfFrom })
+                "trash" -> ShelfScreen(app, toasts, Shelf.Trash, onBack = { screen = shelfFrom })
                 "categories" -> CategoriesScreen(app, toasts, overlays, onBack = { screen = catsFrom })
-                else -> MainScreen(app, toasts, openNote, invite, onSettings = { screen = "settings" }, onCategories = { catsFrom = "main"; screen = "categories" })
+                else -> MainScreen(app, toasts, openNote, invite, onSettings = { screen = "settings" }, onCategories = { catsFrom = "main"; screen = "categories" }, onShelf = { openShelf(it, "main") })
             }
         }
         overlays.layer?.invoke()
@@ -222,7 +225,7 @@ fun NotedRoot(app: NotedApp, openNote: MutableState<String?>, invite: MutableSta
 
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
-private fun MainScreen(app: NotedApp, toasts: ToastState, openNote: MutableState<String?>, invite: MutableState<String?>, onSettings: () -> Unit, onCategories: () -> Unit) {
+private fun MainScreen(app: NotedApp, toasts: ToastState, openNote: MutableState<String?>, invite: MutableState<String?>, onSettings: () -> Unit, onCategories: () -> Unit, onShelf: (Shelf) -> Unit) {
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     val chrome = remember { Chrome() }
     val lock = com.ohav.noted.ui.lock.LocalLock.current
@@ -325,7 +328,7 @@ private fun MainScreen(app: NotedApp, toasts: ToastState, openNote: MutableState
             label = "tab",
         ) { t ->
             when (t) {
-                Tab.Home -> HomeScreen(app, toasts, chrome, onSettings, onCategories)
+                Tab.Home -> HomeScreen(app, toasts, chrome, onSettings, onCategories, onShelf)
                 Tab.Shared -> SharedScreen(app, toasts, notes, categories, onFolder = { id -> chrome.showCat = id; tab = Tab.Home }) { n, rect, fresh -> chrome.editor.open(n, rect ?: midRect(), fresh) }
                 Tab.Agenda -> TabPage("לוח") {
                     Agenda(notes, categories) { n, rect -> chrome.editor.open(n, rect) }

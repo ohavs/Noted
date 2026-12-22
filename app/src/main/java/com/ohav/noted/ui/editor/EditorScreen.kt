@@ -521,6 +521,12 @@ fun EditorHost(app: NotedApp, nav: EditorNav, toasts: ToastState) {
         }
     }
 
+    fun saveTemplate() {
+        val (title, blocks) = state.content()
+        val row = live ?: n
+        com.ohav.noted.ui.templates.openSaveTemplate(app, overlays, toasts, title, blocks, NoteColor.of(row.color), row.categoryId)
+    }
+
     fun menu() {
         keyboard?.hide()
         overlays.sheet.show("הפתק") {
@@ -571,16 +577,12 @@ fun EditorHost(app: NotedApp, nav: EditorNav, toasts: ToastState) {
                 overlays.sheet.close()
                 scope.launch { delay(180); deptsSheet(overlays, state, toasts) }
             }
-            SheetRow(Ph.Copy, "העתקת הטקסט") {
-                overlays.sheet.close()
-                val (title, blocks) = state.content()
-                com.ohav.noted.ui.home.copyNote(app, toasts, title, blocks)
-            }
-            SheetRow(Ph.Export, "ייצוא") {
+            // everything that takes the note somewhere else, behind one row
+            SheetRow(Ph.Export, "ייצוא, העתקה ותבנית") {
                 overlays.sheet.close()
                 scope.launch {
                     delay(180)
-                    com.ohav.noted.ui.export.openExportSheet(app, overlays, toasts, scope) {
+                    com.ohav.noted.ui.export.openExportSheet(app, overlays, toasts, scope, onTemplate = ::saveTemplate) {
                         val (title, blocks) = state.content()
                         val row = live ?: n
                         com.ohav.noted.backup.NoteExport.Doc(
@@ -589,15 +591,6 @@ fun EditorHost(app: NotedApp, nav: EditorNav, toasts: ToastState) {
                             row.updatedAt,
                         )
                     }
-                }
-            }
-            SheetRow(Ph.Cards, "שמירה כתבנית") {
-                overlays.sheet.close()
-                scope.launch {
-                    delay(180)
-                    val (title, blocks) = state.content()
-                    val row = live ?: n
-                    com.ohav.noted.ui.templates.openSaveTemplate(app, overlays, toasts, title, blocks, NoteColor.of(row.color), row.categoryId)
                 }
             }
             SheetRow(Ph.ArrowCounterClockwise, "ביטול כל השינויים מהפתיחה") {
@@ -719,7 +712,6 @@ fun EditorHost(app: NotedApp, nav: EditorNav, toasts: ToastState) {
                     EditorPage(
                         state, nav,
                         onBack = { close() }, onMenu = ::menu, onShare = ::share,
-                        onPin = { com.ohav.noted.ui.home.toggleShade(app, toasts, live ?: n) },
                         onPull = { f -> if (!nav.held) { keyboard?.hide(); focus.clearFocus() }; nav.drag(scope, f) },
                         onRelease = { open, v -> nav.letGo(open, v) },
                         toasts = toasts,
@@ -791,7 +783,6 @@ private fun EditorPage(
     onBack: () -> Unit,
     onMenu: () -> Unit,
     onShare: () -> Unit,
-    onPin: () -> Unit,
     onPull: (Float) -> Unit,
     onRelease: (open: Boolean, velocity: Float) -> Unit,
     toasts: ToastState,
@@ -904,13 +895,6 @@ private fun EditorPage(
                             com.ohav.noted.ui.share.FacePile(others, 28.dp, ring = LocalPaper.current, max = 2)
                         }
                     }
-                    // pin to the notification shade: one tap on, one tap off; lit while held
-                    val held by com.ohav.noted.reminders.Shade.held.collectAsState()
-                    val pinned = com.ohav.noted.reminders.Shade.note(state.noteId) in held
-                    BarIcon(
-                        if (pinned) Ph.NotificationFill else Ph.Notification,
-                        if (pinned) "הסרה מחלון ההתראות" else "הצמדה לחלון ההתראות", c.noteInk, on = pinned,
-                    ) { onPin() }
                     BarIcon(
                         if (LocalReminders.current[state.noteId] != null || LocalPlaceChips.current[state.noteId] != null) Ph.BellRingingFill else Ph.Bell, "תזכורת", c.noteInk,
                     ) { remindNow("", null) }

@@ -14,6 +14,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.ohav.noted.design.LocalOverlays
+import com.ohav.noted.ui.bin.Shelf
 import com.ohav.noted.ui.reminders.openReminderPicker
 import com.ohav.noted.design.SheetRow
 import kotlin.math.roundToInt
@@ -130,7 +131,7 @@ import kotlin.math.sign
 private data class Cat(val id: String, val name: String, val shared: Boolean = false)
 
 @Composable
-fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: () -> Unit, onCategories: () -> Unit) {
+fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: () -> Unit, onCategories: () -> Unit, onShelf: (Shelf) -> Unit) {
     val c = Noted.colors
     val haptics = Noted.haptics
     val density = LocalDensity.current
@@ -176,6 +177,7 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
     var selected by remember { mutableStateOf(setOf<String>()) }
     // a search looks everywhere: shared notes with no category here, and the archive (listed last)
     val archived by app.notes.archived.collectAsStateWithLifecycle(initialValue = emptyList())
+    val trashed by app.notes.trashed.collectAsStateWithLifecycle(initialValue = emptyList())
     val pool = remember(notesOrNull, notes, archived, searching) { if (searching) notesOrNull.orEmpty() + archived else notes }
     val linesOf = remember { HashMap<String, Pair<String, List<Search.Line>>>() }
     val hits: Map<String, Search.Hit> = remember(pool, searching, query, privacy.flags) {
@@ -231,7 +233,7 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
         cat = flat[i.coerceIn(0, flat.lastIndex)]
     }
 
-    /** Long press on a title: this category's actions, or new / manage for all notes. */
+    /** Long press on a title: this category's actions; on all notes — new / manage, the archive and the bin. */
     fun catMenu(id: String) {
         haptics.medium()
         val k = dbCats.firstOrNull { it.id == id }
@@ -253,7 +255,11 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
             SheetRow(Ph.FolderSimplePlus, "קטגוריה חדשה") {
                 catActions.create(dbCats) { made -> cat = made.id }
             }
-            SheetRow(Ph.ArrowsDownUp, "סידור וניהול", last = k == null) { overlays.sheet.close(); onCategories() }
+            SheetRow(Ph.ArrowsDownUp, "סידור וניהול") { overlays.sheet.close(); onCategories() }
+            if (k == null) {
+                SheetRow(Ph.Archive, "ארכיון", end = if (archived.isEmpty()) "ריק" else "${archived.size}") { overlays.sheet.close(); onShelf(Shelf.Archive) }
+                SheetRow(Ph.Trash, "סל מחזור", end = if (trashed.isEmpty()) "ריק" else "${trashed.size}", last = true) { overlays.sheet.close(); onShelf(Shelf.Trash) }
+            }
             if (k != null && foreign) SheetRow(Ph.SignOut, "יציאה מהתיקייה", danger = true, last = true) {
                 com.ohav.noted.ui.share.leaveFolder(app, overlays, toasts, scope, k.id, k.name)
             } else if (k != null) SheetRow(Ph.Trash, "מחיקת הקטגוריה", danger = true, last = true) { catActions.delete(k, dbCats, count) }
@@ -430,6 +436,7 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
             "color" -> openColor(ids)
             "move" -> openMove(ids)
             "delete" -> confirmDelete(ids)
+            "archive" -> { stopSelecting(); archive(ids) }
             "pin" -> {
                 val all = ids.all { id -> notes.firstOrNull { it.id == id }?.pinnedIn(pinView) == true }
                 scope.launch { app.notes.pinIn(ids, pinView, !all) }

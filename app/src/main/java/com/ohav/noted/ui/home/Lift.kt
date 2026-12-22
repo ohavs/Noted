@@ -405,7 +405,7 @@ fun SelectionHeader(count: Int, visible: Float, onClose: () -> Unit, onAll: () -
     }
 }
 
-/** Replaces the nav while selecting: colour, move, pin, delete. */
+/** Replaces the nav while selecting: colour, move, pin, archive, delete. */
 @Composable
 fun SelectionBar(visible: Float, modifier: Modifier = Modifier, onAction: (String) -> Unit) {
     val c = Noted.colors
@@ -424,11 +424,12 @@ fun SelectionBar(visible: Float, modifier: Modifier = Modifier, onAction: (Strin
     ) {
         listOf(
             Triple("color", Ph.Palette, "צבע"), Triple("move", Ph.FolderSimple, "העבר"),
-            Triple("pin", Ph.PushPin, "נעץ"), Triple("delete", Ph.Trash, "מחק"),
+            Triple("pin", Ph.PushPin, "נעץ"), Triple("archive", Ph.Archive, "ארכיון"),
+            Triple("delete", Ph.Trash, "מחק"),
         ).forEach { (key, icon, label) ->
             val ink = if (key == "delete") MenuDanger else c.inverseInk
             Column(
-                Modifier.press(scale = .9f) { onAction(key) }.padding(horizontal = 14.dp, vertical = 6.dp),
+                Modifier.press(scale = .9f) { onAction(key) }.padding(horizontal = 10.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {

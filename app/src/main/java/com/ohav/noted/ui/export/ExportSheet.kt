@@ -1,8 +1,5 @@
 package com.ohav.noted.ui.export
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +44,7 @@ import com.ohav.noted.design.Squircle
 import com.ohav.noted.design.ToastState
 import com.ohav.noted.design.press
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class Format(val label: String, val hint: String) {
@@ -56,12 +54,12 @@ private enum class Format(val label: String, val hint: String) {
 }
 
 /** ⋮ → ייצוא: the note as a PDF, as chat-ready text or as Markdown, or straight to the clipboard. */
-fun openExportSheet(app: NotedApp, overlays: Overlays, toasts: ToastState, scope: CoroutineScope, doc: suspend () -> NoteExport.Doc) {
-    overlays.sheet.show("ייצוא") { ExportBody(app, overlays, toasts, scope, doc) }
+fun openExportSheet(app: NotedApp, overlays: Overlays, toasts: ToastState, scope: CoroutineScope, onTemplate: () -> Unit, doc: suspend () -> NoteExport.Doc) {
+    overlays.sheet.show("ייצוא, העתקה ותבנית") { ExportBody(app, overlays, toasts, scope, onTemplate, doc) }
 }
 
 @Composable
-private fun ColumnScope.ExportBody(app: NotedApp, overlays: Overlays, toasts: ToastState, scope: CoroutineScope, doc: suspend () -> NoteExport.Doc) {
+private fun ColumnScope.ExportBody(app: NotedApp, overlays: Overlays, toasts: ToastState, scope: CoroutineScope, onTemplate: () -> Unit, doc: suspend () -> NoteExport.Doc) {
     val c = Noted.colors
     val t = Noted.type
     val haptics = Noted.haptics
@@ -96,21 +94,22 @@ private fun ColumnScope.ExportBody(app: NotedApp, overlays: Overlays, toasts: To
             FormatCard(f, c.note(paper ?: NoteColor.Sand), busy == f, dim = busy != null && busy != f, modifier = Modifier.weight(1f)) { go(f) }
         }
     }
-    Spacer(Modifier.height(10.dp))
-    SheetRow(Ph.CopySimple, "העתקה כטקסט", last = true) {
-        scope.launch {
-            val d = doc()
-            (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                .setPrimaryClip(ClipData.newPlainText(d.title, NoteExport.text(d)))
-            haptics.confirm()
-            overlays.sheet.close()
-            toasts.show("הפתק הועתק", Ph.CopySimple, millis = 1600)
-        }
-    }
     Text(
         "תמונות, ציורים והקלטות נכנסים ל-PDF. בטקסט וב-Markdown הם מסומנים במקומם.",
         style = t.caption, color = c.ink3, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
     )
+    SheetRow(Ph.Copy, "העתקת הטקסט") {
+        scope.launch {
+            val d = doc()
+            haptics.confirm()
+            overlays.sheet.close()
+            com.ohav.noted.ui.home.copyNote(app, toasts, d.title, d.blocks)
+        }
+    }
+    SheetRow(Ph.Cards, "שמירה כתבנית", last = true) {
+        overlays.sheet.close()
+        scope.launch { delay(180); onTemplate() }
+    }
 }
 
 /** One format as a little picture of what comes out: a printed page, a chat bubble, a marked-up page. */
