@@ -28,8 +28,11 @@ const note = (id, files, ...members) => db.doc(`notes/${id}`).set({
   owner: members[0], memberIds: members, blocks: { a: { type: 'Images', x: JSON.stringify(files.map((f) => ({ f }))) } },
 });
 
-test('names', () => {
-  assert.deepEqual(namesIn({ a: { x: '{"f":"0123456789abcdef0123.webp"}' }, b: { x: '{"f":"aaaaaaaaaaaaaaaaaaaa.strokes.gz"}' } }), ['0123456789abcdef0123.webp', 'aaaaaaaaaaaaaaaaaaaa.strokes.gz']);
+test('names of every kind of file the app makes', () => {
+  const id = '0123456789abcdef0123';
+  for (const ext of ['webp', 'm4a', 'pdf', 'strokes.json', 'jpg']) {
+    assert.deepEqual(namesIn({ a: { x: JSON.stringify({ f: `${id}.${ext}` }) } }), [`${id}.${ext}`]);
+  }
 });
 
 test('my own files, no index', async () => {

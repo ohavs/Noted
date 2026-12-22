@@ -15,7 +15,7 @@ const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { getFirestore } = require('firebase-admin/firestore');
 
 /** 20 hex chars + extension(s), as the app names them (Media.NAME). */
-const NAME = /[0-9a-f]{20}\.[a-z]+(?:\.[a-z]+)?/g;
+const NAME = /[0-9a-f]{20}\.[a-z][a-z0-9]*(?:\.[a-z]+)?/g;
 const namesIn = (blocks) => [...new Set((typeof blocks === 'string' ? blocks : JSON.stringify(blocks || {})).match(NAME) || [])];
 
 const uniq = (a) => [...new Set(a)].sort();

@@ -13,6 +13,8 @@ const { getFirestore } = require('firebase-admin/firestore');
 const { namesIn, track, each } = require('./media').lib;
 
 const P = 'noted-ce451';
+/** Raise it to go over everything again as in the first run (2: recordings, .m4a, were missed). */
+const VERSION = 2;
 
 function connect() {
   if (process.env.FIRESTORE_EMULATOR_HOST) return getFirestore(initializeApp({ projectId: process.env.GCLOUD_PROJECT || P }));
@@ -28,7 +30,8 @@ function connect() {
 
 async function index(db) {
   const mark = db.doc('meta/mediaIndex');
-  const trust = !(await mark.get()).exists;
+  const seen = await mark.get();
+  const trust = !seen.exists || (seen.get('v') || 1) < VERSION;
   const [notes, versions] = await Promise.all([db.collection('notes').get(), db.collectionGroup('versions').get()]);
   const files = new Map(notes.docs.map((n) => [n.id, new Set(namesIn(n.get('blocks')))]));
   const members = new Map(notes.docs.map((n) => [n.id, n.get('memberIds') || []]));
@@ -39,8 +42,12 @@ async function index(db) {
   }
   const jobs = [...files].flatMap(([id, s]) => [...s].map((f) => [id, f]));
   await each(jobs, ([id, f]) => track(db, id, f, trust), 20);
-  if (trust) await mark.set({ at: Date.now() });
-  console.log(`media index: ${notes.size} notes, ${new Set(jobs.map((j) => j[1])).size} files${trust ? ' (first run)' : ''}`);
+  if (trust) {
+    // version 1 cut .m4a names short
+    if (seen.exists) await each((await db.collection('files').select().get()).docs.filter((d) => d.id.endsWith('.m')), (d) => d.ref.delete());
+    await mark.set({ at: Date.now(), v: VERSION });
+  }
+  console.log(`media index: ${notes.size} notes, ${new Set(jobs.map((j) => j[1])).size} files${trust ? ' (all trusted)' : ''}`);
 }
 
 async function check(db) {

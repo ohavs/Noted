@@ -159,7 +159,7 @@ object Media {
     fun newName(ext: String) = UUID.randomUUID().toString().replace("-", "").take(20) + "." + ext
 
     /** A media file name inside any text (a note's JSON, a sync shadow): 20 hex chars + extension. */
-    private val NAME = Regex("[0-9a-f]{20}\\.[a-z]+(?:\\.[a-z]+)?")
+    private val NAME = Regex("[0-9a-f]{20}\\.[a-z][a-z0-9]*(?:\\.[a-z]+)?")
     fun namesIn(text: String): Sequence<String> = NAME.findAll(text).map { it.value }
 
     /**
