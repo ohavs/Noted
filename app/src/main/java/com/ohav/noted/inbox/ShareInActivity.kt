@@ -57,7 +57,6 @@ import com.ohav.noted.MainActivity
 import com.ohav.noted.NotedApp
 import com.ohav.noted.data.Blocks
 import com.ohav.noted.data.NoteEntity
-import com.ohav.noted.data.Pic
 import com.ohav.noted.data.foreign
 import com.ohav.noted.data.shareInfo
 import com.ohav.noted.design.Btn
@@ -77,6 +76,7 @@ import com.ohav.noted.data.Privacy
 import com.ohav.noted.reminders.Notifier
 import com.ohav.noted.ui.home.snippetOf
 import com.ohav.noted.ui.media.MediaImage
+import com.ohav.noted.ui.media.PdfInRow
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -92,16 +92,16 @@ class ShareInActivity : ComponentActivity() {
         val app = application as NotedApp
         val inc = Incoming.of(this, intent)
         if (inc.empty) { finish(); return }
-        // pictures are copied in right away: the grant to read them ends with this screen
-        val pics = CompletableDeferred<List<Pic>>()
-        app.scope.launch { pics.complete(runCatching { Inbox.importImages(applicationContext, inc.images) }.getOrDefault(emptyList())) }
+        // files are copied in right away: the grant to read them ends with this screen
+        val files = CompletableDeferred<Landed>()
+        app.scope.launch { files.complete(runCatching { Inbox.import(applicationContext, inc) }.getOrDefault(Landed())) }
         var used = false
         setContent {
             val settings by app.settings.settings.collectAsStateWithLifecycle(initialValue = null)
             settings?.let {
                 NotedTheme(it) {
                     ShareSheet(
-                        app, inc, pics,
+                        app, inc, files,
                         onUsed = { used = true },
                         onOpen = { id ->
                             startActivity(
@@ -111,7 +111,7 @@ class ShareInActivity : ComponentActivity() {
                             )
                         },
                         onGone = {
-                            if (!used) app.scope.launch { Inbox.forget(applicationContext, pics.await()) }
+                            if (!used) app.scope.launch { Inbox.forget(applicationContext, files.await()) }
                             finish(); overridePendingTransition(0, 0)
                         },
                     )
@@ -131,7 +131,7 @@ private sealed interface Step {
 private fun ShareSheet(
     app: NotedApp,
     inc: Incoming,
-    pics: CompletableDeferred<List<Pic>>,
+    files: CompletableDeferred<Landed>,
     onUsed: () -> Unit,
     onOpen: (String) -> Unit,
     onGone: () -> Unit,
@@ -144,8 +144,8 @@ private fun ShareSheet(
     var leaving by remember { mutableStateOf(false) }
     var step by remember { mutableStateOf<Step>(Step.Pick) }
     var busy by remember { mutableStateOf(false) }
-    var imported by remember { mutableStateOf<List<Pic>?>(null) }
-    LaunchedEffect(Unit) { imported = pics.await() }
+    var imported by remember { mutableStateOf<Landed?>(null) }
+    LaunchedEffect(Unit) { imported = files.await().also { if (!inc.worth(it)) haptics.reject() } }
 
     fun leave() {
         if (leaving) return
@@ -172,8 +172,10 @@ private fun ShareSheet(
         if (busy) return
         busy = true
         scope.launch {
-            val ps = pics.await()
-            val id = if (into == null) Inbox.intoNew(app, inc, ps) else into.id.takeIf { Inbox.intoExisting(app, it, inc, ps) }
+            val got = files.await()
+            // nothing came through: the sheet says why instead of leaving an empty note
+            if (!inc.worth(got)) { busy = false; haptics.reject(); step = Step.Pick; return@launch }
+            val id = if (into == null) Inbox.intoNew(app, inc, got) else into.id.takeIf { Inbox.intoExisting(app, it, inc, got) }
             busy = false
             if (id == null) { haptics.reject(); leave(); return@launch }
             onUsed()
@@ -225,10 +227,11 @@ private fun ShareSheet(
 
 /** What came in, as a little paper card, and the two ways to keep it. */
 @Composable
-private fun PickBody(app: NotedApp, inc: Incoming, pics: List<Pic>?, busy: Boolean, onNew: () -> Unit, onExisting: () -> Unit, onCancel: () -> Unit) {
+private fun PickBody(app: NotedApp, inc: Incoming, files: Landed?, busy: Boolean, onNew: () -> Unit, onExisting: () -> Unit, onCancel: () -> Unit) {
     val c = Noted.colors
     val t = Noted.type
     val cats by app.notes.categories.collectAsStateWithLifecycle(initialValue = emptyList())
+    val able = !busy && (files == null || inc.worth(files))
     val home = remember(cats) { cats.filter { !it.foreign && it.parent.isEmpty() }.minByOrNull { it.position } ?: cats.firstOrNull() }
     Column {
         Text("לשמור ב-noted", style = t.title.copy(fontSize = t.title.fontSize * (27f / 30f)), color = c.ink)
@@ -246,12 +249,13 @@ private fun PickBody(app: NotedApp, inc: Incoming, pics: List<Pic>?, busy: Boole
                     Text(LinkPreview.host(u), style = t.label, color = c.noteInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            inc.pdfs.forEachIndexed { i, ref -> PdfInRow(ref.name, files?.pdfs?.getOrNull(i)) }
             if (inc.images.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val shown = minOf(inc.images.size, 4)
                     repeat(shown) { i ->
                         Box(Modifier.size(58.dp).clip(Squircle(14.dp))) {
-                            val pic = pics?.getOrNull(i)
+                            val pic = files?.pics?.getOrNull(i)
                             if (pic != null) MediaImage(pic.f, Modifier.fillMaxSize(), maxPx = 256)
                             else Box(Modifier.fillMaxSize().background(c.noteInk.copy(alpha = .07f)))
                             if (i == shown - 1 && inc.images.size > shown) {
@@ -266,8 +270,8 @@ private fun PickBody(app: NotedApp, inc: Incoming, pics: List<Pic>?, busy: Boole
         }
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Tile(Ph.NotePencil, "פתק חדש", home?.let { "ב״${it.name}״" }, Modifier.weight(1f), enabled = !busy && home != null, onClick = onNew)
-            Tile(Ph.Notepad, "לפתק קיים", "בסוף הפתק", Modifier.weight(1f), enabled = !busy, onClick = onExisting)
+            Tile(Ph.NotePencil, "פתק חדש", home?.let { "ב״${it.name}״" }, Modifier.weight(1f), enabled = able && home != null, onClick = onNew)
+            Tile(Ph.Notepad, "לפתק קיים", "בסוף הפתק", Modifier.weight(1f), enabled = able, onClick = onExisting)
         }
         Spacer(Modifier.height(10.dp))
         Btn("ביטול", Modifier.fillMaxWidth(), kind = BtnKind.Quiet) { onCancel() }

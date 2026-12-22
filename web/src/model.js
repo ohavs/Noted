@@ -342,6 +342,9 @@ export async function mediaURL(n, b, name) {
   return p;
 }
 
+/** An attached PDF's name without its extension. */
+export const pdfLabel = (x) => String(x?.name || '').trim().replace(/\.pdf$/i, '').trim() || 'מסמך';
+
 /** A media file name like the app's: 20 hex chars + extension. */
 export const newMediaName = (ext) => [...crypto.getRandomValues(new Uint8Array(10))].map((x) => x.toString(16).padStart(2, '0')).join('') + '.' + ext;
 /** Shows a file just made here from memory until (and after) it's uploaded. */

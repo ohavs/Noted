@@ -381,6 +381,7 @@ fun MediaBlock(state: EditorState, b: EdBlock, armed: Boolean) {
                         ?: com.ohav.noted.ui.places.navigate(ctx, p)
                 }
             }
+            BlockType.Pdf -> MediaExtra.pdf(b.extra)?.let { com.ohav.noted.ui.media.PdfCard(it) }
             else -> Unit
         }
     }

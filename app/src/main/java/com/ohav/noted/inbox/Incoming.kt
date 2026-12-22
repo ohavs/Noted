@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
 import com.ohav.noted.NotedApp
 import com.ohav.noted.data.Block
 import com.ohav.noted.data.BlockType
@@ -12,20 +13,39 @@ import com.ohav.noted.data.LinkInfo
 import com.ohav.noted.data.LinkPreview
 import com.ohav.noted.data.Media
 import com.ohav.noted.data.MediaExtra
+import com.ohav.noted.data.PdfFile
+import com.ohav.noted.data.PdfIn
 import com.ohav.noted.data.Pic
 import kotlinx.coroutines.launch
 import java.util.UUID
 
-/** What another app handed us through its share sheet. */
-class Incoming(val subject: String, val lines: List<String>, val urls: List<String>, val images: List<Uri>) {
-    val empty: Boolean get() = lines.isEmpty() && urls.isEmpty() && images.isEmpty()
+/** A PDF on its way in: where it is and what it's called there. */
+class PdfRef(val uri: Uri, val name: String)
 
-    /** A title for a new note: the subject, unless it only repeats the text or is a link. */
-    val title: String get() = subject.takeIf { s -> s.isNotBlank() && LinkPreview.normalize(s) == null && lines.none { it == s } }.orEmpty()
+/** The files of a share, copied into the app; [pdfs] stand in the order they came. */
+class Landed(val pics: List<Pic> = emptyList(), val pdfs: List<PdfIn> = emptyList()) {
+    val ok: List<PdfFile> get() = pdfs.mapNotNull { (it as? PdfIn.Ok)?.pdf }
+}
+
+/** What another app handed us through its share sheet. */
+class Incoming(val subject: String, val lines: List<String>, val urls: List<String>, val images: List<Uri>, val pdfs: List<PdfRef> = emptyList()) {
+    val empty: Boolean get() = lines.isEmpty() && urls.isEmpty() && images.isEmpty() && pdfs.isEmpty()
+
+    /** A title for a new note: the subject, unless it only repeats the text or is a link; a lone PDF gives its name. */
+    val title: String
+        get() = subject.takeIf { s -> s.isNotBlank() && LinkPreview.normalize(s) == null && lines.none { it == s } && pdfs.none { it.name == s } }
+            ?: pdfs.singleOrNull()?.takeIf { lines.isEmpty() && urls.isEmpty() && images.isEmpty() }?.let { PdfFile("", it.name, 0).label }
+            ?: ""
+
+    /** Whether there is anything to keep once the files were copied in. */
+    fun worth(l: Landed) = lines.isNotEmpty() || urls.isNotEmpty() || l.pics.isNotEmpty() || l.ok.isNotEmpty()
 
     /** Short label of what came in, for the sheet. */
     val kind: String
         get() = when {
+            pdfs.isNotEmpty() && images.isNotEmpty() -> "תמונות וקובצי PDF"
+            pdfs.size > 1 -> "${pdfs.size} קובצי PDF"
+            pdfs.isNotEmpty() -> "קובץ PDF"
             images.size > 1 -> "${images.size} תמונות"
             images.isNotEmpty() -> "תמונה"
             urls.isNotEmpty() && lines.isEmpty() -> "קישור"
@@ -36,24 +56,30 @@ class Incoming(val subject: String, val lines: List<String>, val urls: List<Stri
         private val URL = Regex("""(?i)\bhttps?://[^\s<>"]+""")
         private const val MAX_IMAGES = 12
         private const val MAX_LINKS = 3
+        private const val MAX_PDFS = 5
 
         fun of(ctx: Context, intent: Intent?): Incoming {
             if (intent == null) return Incoming("", emptyList(), emptyList(), emptyList())
             val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
             val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty().trim()
-            val images = when (intent.action) {
+            val files = when (intent.action) {
                 Intent.ACTION_SEND_MULTIPLE -> streams(intent)
                 else -> listOfNotNull(stream(intent))
-            }.filter { uri ->
-                val t = runCatching { ctx.contentResolver.getType(uri) }.getOrNull() ?: intent.type
-                t?.startsWith("image/") == true
-            }.take(MAX_IMAGES)
+            }.map { uri -> uri to (runCatching { ctx.contentResolver.getType(uri) }.getOrNull() ?: intent.type).orEmpty() }
+            val images = files.filter { it.second.startsWith("image/") }.map { it.first }.take(MAX_IMAGES)
+            // some apps hand a PDF over as a plain file: its name tells
+            val pdfs = files.filter { !it.second.startsWith("image/") }.map { (uri, t) -> t to PdfRef(uri, nameOf(ctx, uri)) }
+                .filter { (t, p) -> t == "application/pdf" || p.name.endsWith(".pdf", true) }.map { it.second }.take(MAX_PDFS)
             // links become link cards; whatever text is left stays as lines
             val urls = URL.findAll(text).map { it.value.trimEnd('.', ',', ')', ']', '!', '?', ';', ':', '״', '"', '\'') }.distinct().take(MAX_LINKS).toList()
             val rest = urls.fold(text) { acc, u -> acc.replace(u, "") }
-            val lines = rest.lines().map { it.trim() }.filter { it.isNotEmpty() && it.any(Char::isLetterOrDigit) }
-            return Incoming(subject, lines, urls, images)
+            val lines = rest.lines().map { it.trim() }.filter { it.isNotEmpty() && it.any(Char::isLetterOrDigit) && pdfs.none { p -> p.name == it } }
+            return Incoming(subject, lines, urls, images, pdfs)
         }
+
+        private fun nameOf(ctx: Context, uri: Uri): String = runCatching {
+            ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        }.getOrNull()?.trim().orEmpty().ifEmpty { uri.lastPathSegment.orEmpty().substringAfterLast('/').takeIf { it.endsWith(".pdf", true) } ?: "מסמך.pdf" }
 
         @Suppress("DEPRECATION")
         private fun stream(i: Intent): Uri? =
@@ -67,33 +93,38 @@ class Incoming(val subject: String, val lines: List<String>, val urls: List<Stri
 
 /** Turning [Incoming] into blocks and putting them in a note. */
 object Inbox {
-    /** Text lines, then link cards (filled in afterwards), then one Images block. */
-    fun blocks(inc: Incoming, pics: List<Pic>): List<Block> = buildList {
+    /** Text lines, then link cards (filled in afterwards), then one Images block, then the PDFs. */
+    fun blocks(inc: Incoming, files: Landed): List<Block> = buildList {
         fun id() = UUID.randomUUID().toString()
         inc.lines.forEach { add(Block(id(), BlockType.P, it)) }
         inc.urls.forEach { add(Block(id(), BlockType.Link, extra = MediaExtra.ofLink(LinkInfo(it)))) }
-        if (pics.isNotEmpty()) add(Block(id(), BlockType.Images, extra = MediaExtra.ofPics(pics)))
+        if (files.pics.isNotEmpty()) add(Block(id(), BlockType.Images, extra = MediaExtra.ofPics(files.pics)))
+        files.ok.forEach { add(Block(id(), BlockType.Pdf, extra = MediaExtra.ofPdf(it))) }
     }
 
-    suspend fun importImages(ctx: Context, uris: List<Uri>): List<Pic> = uris.mapNotNull { Media.importImage(ctx, it) }
+    suspend fun import(ctx: Context, inc: Incoming) = Landed(
+        inc.images.mapNotNull { Media.importImage(ctx, it) },
+        inc.pdfs.map { Media.importPdf(ctx, it.uri, it.name) },
+    )
 
-    /** Drops pictures that were imported but never used (the share was cancelled). */
-    fun forget(ctx: Context, pics: List<Pic>) = pics.forEach { runCatching { Media.file(ctx, it.f).delete() } }
+    /** Drops files that were imported but never used (the share was cancelled). */
+    fun forget(ctx: Context, files: Landed) = (files.pics.map { it.f } + files.ok.flatMap { listOf(it.f, it.img) })
+        .filter { it.isNotEmpty() }.forEach { runCatching { Media.file(ctx, it).delete() } }
 
     /** A new note in my default category; returns its id. */
-    suspend fun intoNew(app: NotedApp, inc: Incoming, pics: List<Pic>): String? {
+    suspend fun intoNew(app: NotedApp, inc: Incoming, files: Landed): String? {
         val cat = app.notes.categoriesDefault() ?: return null
         val color = com.ohav.noted.design.NoteColor.entries[((System.currentTimeMillis() / 1000) % 8).toInt()]
-        val n = app.notes.create(cat, color, title = inc.title, blocks = blocks(inc, pics))
+        val n = app.notes.create(cat, color, title = inc.title, blocks = blocks(inc, files))
         fillLinks(app, n.id)
         return n.id
     }
 
     /** At the end of an existing note (an empty last line is reused). */
-    suspend fun intoExisting(app: NotedApp, id: String, inc: Incoming, pics: List<Pic>): Boolean {
+    suspend fun intoExisting(app: NotedApp, id: String, inc: Incoming, files: Landed): Boolean {
         val n = app.notes.get(id)?.takeIf { it.trashedAt == null } ?: return false
         val stored = Blocks.parse(n.blocks).dropLastWhile { it.type == BlockType.P && it.text.replace("\u200B", "").isBlank() }
-        app.notes.save(id, n.title, stored + blocks(inc, pics))
+        app.notes.save(id, n.title, stored + blocks(inc, files))
         fillLinks(app, id)
         return true
     }

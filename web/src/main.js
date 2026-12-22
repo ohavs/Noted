@@ -1,6 +1,6 @@
 import { boot, onUser, signIn, logOut, fb } from './fb.js';
 import { qrPanel, ensureLinked, watchDevice, cutNotice, prefetchPair } from './link.js';
-import { S, start, stop, changed, COLORS, createNote, setMeta, pinnedIn, pinFields, toggleCheck, writeBlocks, deleteForever, createCategory, remId, deleteAccount } from './model.js';
+import { S, start, stop, changed, COLORS, createNote, setMeta, pinnedIn, pinFields, toggleCheck, writeBlocks, deleteForever, createCategory, remId, deleteAccount, pdfLabel } from './model.js';
 import { h, $, icon, applyMotion, applyTheme, toast, sheet, confirmDialog, promptDialog, haptic, settings, animate, fmtRel } from './ui.js';
 import { toHTML, clean, esc } from './rich.js';
 import { openEditor } from './editor.js';
@@ -184,9 +184,9 @@ function matches(n, q) {
 }
 /** What a block says to a search: its text, or a recording's transcript / a link's / a place's words. */
 function saysOf(b) {
-  if (!['Voice', 'Link', 'Place'].includes(b.type)) return clean(b.text);
+  if (!['Voice', 'Link', 'Place', 'Pdf'].includes(b.type)) return clean(b.text);
   let x = {}; try { x = JSON.parse(b.x || '{}'); } catch { /* */ }
-  const parts = b.type === 'Voice' ? [x.text] : b.type === 'Link' ? [x.title, x.site, x.desc, x.url] : [x.name, x.address];
+  const parts = b.type === 'Voice' ? [x.text] : b.type === 'Link' ? [x.title, x.site, x.desc, x.url] : b.type === 'Pdf' ? [pdfLabel(x)] : [x.name, x.address];
   return parts.filter(Boolean).join(' · ');
 }
 const hitOf = (n, q) => n.blocks.find((b) => saysOf(b).toLowerCase().includes(q));
@@ -308,7 +308,7 @@ function card(n) {
   // searching: a match the card doesn't show (further down, or inside a recording / link / place) gets a line of its own
   const q = ui.query.trim().toLowerCase();
   const hit = q ? hitOf(n, q) : null;
-  const hidden = hit && (!shown.includes(hit) || ['Voice', 'Link', 'Place'].includes(hit.type));
+  const hidden = hit && (!shown.includes(hit) || ['Voice', 'Link', 'Place', 'Pdf'].includes(hit.type));
   const el = h(`article.card.press`, { 'data-scale': '.985', tabindex: 0, style: { background: `var(--n-${n.color.toLowerCase()})` }, dataset: { id: n.id } },
     h('div.card-top',
       n.title ? h('h3.card-title', clean(n.title)) : null,
@@ -320,7 +320,7 @@ function card(n) {
       ),
     ),
     h('div.card-body', ...shown.map((b) => cardBlock(n, b))),
-    hidden ? h('div.card-hit', icon({ Voice: 'waveform', Link: 'link', Place: 'map-pin' }[hit.type] || 'magnifying-glass'), h('span', excerpt(saysOf(hit), q))) : null,
+    hidden ? h('div.card-hit', icon({ Voice: 'waveform', Link: 'link', Place: 'map-pin', Pdf: 'file-pdf' }[hit.type] || 'magnifying-glass'), h('span', excerpt(saysOf(hit), q))) : null,
     doneCount ? h('div.card-more', `${doneCount} סומנו`) : null,
     rem || prem ? h('div.card-rems', rem ? reminderChip(rem) : null, prem ? placeChip(prem) : null) : null,
     n.shared ? avatars(n) : null,
@@ -384,6 +384,7 @@ function cardBlock(n, b) {
     case 'Draw': return h('div.cb-media', icon('pen-nib'), 'ציור');
     case 'Link': { let u = ''; try { u = new URL(JSON.parse(b.x).url).hostname.replace(/^www\./, ''); } catch { /* */ } return h('div.cb-media', icon('link'), u || 'קישור'); }
     case 'Place': { let nm = ''; try { nm = JSON.parse(b.x).name; } catch { /* */ } return h('div.cb-media', icon('map-pin'), nm || 'מקום'); }
+    case 'Pdf': { let x = {}; try { x = JSON.parse(b.x); } catch { /* */ } return h('div.cb-media', icon('file-pdf'), h('span', { dir: 'auto' }, pdfLabel(x))); }
     default: return clean(b.text).trim() ? h('div.cb-p', { html }) : null;
   }
 }

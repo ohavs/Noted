@@ -4,9 +4,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.graphics.pdf.PdfRenderer
 import android.media.ExifInterface
 import android.os.Build
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
@@ -37,6 +39,30 @@ data class Drawing(val strokes: String, val r: Float, val y0: Float)
 
 /** A place card's spot: carried whole in the note, so it reads the same for everyone it's shared with. */
 data class PlaceInfo(val name: String, val address: String, val lat: Double, val lng: Double, val kind: String = "other")
+
+/**
+ * An attached PDF: the file as it came, its own name and size, how many pages (0 = couldn't look inside,
+ * e.g. a password) and a picture of the first one with its width / height.
+ */
+data class PdfFile(val f: String, val name: String, val size: Long, val pages: Int = 0, val img: String = "", val r: Float = .707f) {
+    /** The name without its extension. */
+    val label: String get() = name.trim().replace(Regex("(?i)\\.pdf$"), "").trim().ifEmpty { "מסמך" }
+
+    /** "PDF · 3 עמודים · 1.2MB" */
+    val meta: String
+        get() = listOfNotNull(
+            "PDF",
+            when { pages <= 0 -> null; pages == 1 -> "עמוד אחד"; else -> "$pages עמודים" },
+            if (size > 0) Media.fmtSize(size) else null,
+        ).joinToString(" · ")
+}
+
+/** How bringing a PDF in went. */
+sealed interface PdfIn {
+    data class Ok(val pdf: PdfFile) : PdfIn
+    data object TooBig : PdfIn
+    data object Bad : PdfIn
+}
 
 /** Reads and writes the JSON payload ([Block.extra]) of media blocks. */
 object MediaExtra {
@@ -88,12 +114,22 @@ object MediaExtra {
     fun ofPlace(p: PlaceInfo): String = JSONObject()
         .put("name", p.name).put("address", p.address).put("lat", p.lat).put("lng", p.lng).put("kind", p.kind).toString()
 
+    fun pdf(s: String): PdfFile? {
+        val o = obj(s)
+        val f = o.optString("f").ifEmpty { return null }
+        return PdfFile(f, o.optString("name"), o.optLong("size"), o.optInt("pages"), o.optString("img"), o.optDouble("r", .707).toFloat())
+    }
+
+    fun ofPdf(p: PdfFile): String = JSONObject()
+        .put("f", p.f).put("name", p.name).put("size", p.size).put("pages", p.pages).put("img", p.img).put("r", p.r.toDouble()).toString()
+
     /** Every media file a block points at (for cleanup / sync later). */
     fun files(b: Block): List<String> = when (b.type) {
         BlockType.Images -> pics(b.extra).map { it.f }
         BlockType.Voice -> listOfNotNull(voice(b.extra)?.f)
         BlockType.Link -> listOfNotNull(link(b.extra)?.img?.ifEmpty { null })
         BlockType.Draw -> listOfNotNull(drawing(b.extra)?.strokes)
+        BlockType.Pdf -> pdf(b.extra)?.let { p -> listOf(p.f, p.img).filter { it.isNotEmpty() } }.orEmpty()
         // a text line's own picture
         else -> if (b.extra.isEmpty()) emptyList() else pics(b.extra).map { it.f }
     }
@@ -168,10 +204,77 @@ object Media {
         }.getOrNull()
     }
 
+    /** The cloud takes files under 40 MB (storage.rules). */
+    const val MAX_PDF = 40L * 1024 * 1024 - 1
+
+    /** Copies a PDF into the app as it is, with a picture of its first page. Nothing is left behind when it fails. */
+    suspend fun importPdf(ctx: Context, uri: Uri, name: String): PdfIn = withContext(Dispatchers.IO) {
+        val f = file(ctx, newName("pdf"))
+        val res = runCatching {
+            val size = ctx.contentResolver.openInputStream(uri)?.use { i -> f.outputStream().use { o -> copyUpTo(i, o, MAX_PDF) } } ?: return@runCatching PdfIn.Bad
+            if (size > MAX_PDF) return@runCatching PdfIn.TooBig
+            if (!isPdf(f)) return@runCatching PdfIn.Bad
+            var pdf = PdfFile(f.name, name, size)
+            // no cover for a file with a password (or one this phone can't draw): it is still kept and opens elsewhere
+            runCatching { pdf = withCover(ctx, f, pdf) }
+            PdfIn.Ok(pdf)
+        }.getOrDefault(PdfIn.Bad)
+        if (res !is PdfIn.Ok) f.delete()
+        res
+    }
+
+    /** Copies at most a little over [max] bytes; more than [max] back = there was more. */
+    internal fun copyUpTo(i: java.io.InputStream, o: java.io.OutputStream, max: Long): Long {
+        val buf = ByteArray(64 * 1024)
+        var n = 0L
+        while (n <= max) {
+            val k = i.read(buf)
+            if (k < 0) break
+            o.write(buf, 0, k)
+            n += k
+        }
+        return n
+    }
+
+    /** The "%PDF" mark, which may come a little after the start. */
+    internal fun isPdf(f: File): Boolean {
+        val head = ByteArray(1024)
+        val n = f.inputStream().use { it.read(head) }
+        return n > 0 && String(head, 0, n, Charsets.ISO_8859_1).contains("%PDF")
+    }
+
+    private fun withCover(ctx: Context, f: File, pdf: PdfFile): PdfFile =
+        ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+            PdfRenderer(fd).use { doc ->
+                val base = pdf.copy(pages = doc.pageCount)
+                if (doc.pageCount == 0) return@use base
+                doc.openPage(0).use { page ->
+                    val k = 1000f / max(page.width, page.height)
+                    val bm = Bitmap.createBitmap((page.width * k).roundToInt().coerceAtLeast(1), (page.height * k).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                    // pages have no background of their own
+                    bm.eraseColor(android.graphics.Color.WHITE)
+                    page.render(bm, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    val name = newName("webp")
+                    FileOutputStream(file(ctx, name)).use { bm.compress(webp, 80, it) }
+                    base.copy(img = name, r = bm.width.toFloat() / bm.height).also { bm.recycle() }
+                }
+            }
+        }
+
+    fun fmtSize(bytes: Long): String {
+        val mb = bytes / (1024.0 * 1024)
+        return when {
+            mb >= 10 -> "${mb.roundToInt()}MB"
+            mb >= 1 -> String.format(java.util.Locale.US, "%.1fMB", mb)
+            else -> "${(bytes / 1024).coerceAtLeast(1)}KB"
+        }
+    }
+
     /** Lossy WebP (API 30 split the format; before it, WEBP below quality 100 is lossy). */
     @Suppress("DEPRECATION")
-    private val webp: Bitmap.CompressFormat =
+    private val webp: Bitmap.CompressFormat by lazy {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
+    }
 
     /**
      * Decode options that land a [w]×[h] image at (or just under) [maxPx] on its long side:

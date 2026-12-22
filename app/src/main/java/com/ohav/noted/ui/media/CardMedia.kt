@@ -16,6 +16,7 @@ fun CardMedia(b: Block, modifier: Modifier = Modifier) {
         BlockType.Link -> MediaExtra.link(b.extra)?.let { LinkCard(it, compact = true, modifier = modifier) }
         BlockType.Draw -> MediaExtra.drawing(b.extra)?.let { DrawingView(it, modifier) }
         BlockType.Place -> MediaExtra.place(b.extra)?.let { com.ohav.noted.ui.places.PlaceBlockCard(it, compact = true, modifier = modifier) }
+        BlockType.Pdf -> MediaExtra.pdf(b.extra)?.let { PdfCard(it, compact = true, modifier = modifier) }
         else -> Unit
     }
 }

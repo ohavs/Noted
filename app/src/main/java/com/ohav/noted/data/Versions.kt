@@ -92,7 +92,7 @@ object VersionRules {
     const val MAX_PER_NOTE = 40
 
     enum class Source { EDIT, SYNC }
-    private val KEPT_MEDIA = setOf(BlockType.Images, BlockType.Voice, BlockType.Draw, BlockType.Link, BlockType.Place)
+    private val KEPT_MEDIA = setOf(BlockType.Images, BlockType.Voice, BlockType.Draw, BlockType.Link, BlockType.Place, BlockType.Pdf)
 
     private fun Block.weight() = text.trim().length + if (type in KEPT_MEDIA) 40 else 0
     fun blank(title: String, blocks: List<Block>) = title.isBlank() && blocks.all { it.weight() == 0 }

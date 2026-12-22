@@ -1,7 +1,7 @@
 // The note editor: a panel in the note's colour that opens out of its card. Blocks are edited in
 // place (contenteditable per text block); every change is written per block, like the app does,
 // and changes from other devices flow in live without touching the line being typed.
-import { S, isHidden, canEdit, setMeta, writeBlocks, sameBlock, uuid, between, sinkChecked, reorder, TEXT_TYPES, deleteForever, mediaURL, remId, uploadMedia, newMediaName, primeURL } from './model.js';
+import { S, isHidden, canEdit, setMeta, writeBlocks, sameBlock, uuid, between, sinkChecked, reorder, TEXT_TYPES, pdfLabel, deleteForever, mediaURL, remId, uploadMedia, newMediaName, primeURL } from './model.js';
 import { h, $, $$, icon, animate, toast, haptic, sheet, fmtRel } from './ui.js';
 import { toHTML, fromDOM, clean, esc, INKS, INK_NAMES } from './rich.js';
 import { noteMenu, CHECK_SVG, longPress } from './main.js';
@@ -211,10 +211,28 @@ function media(b) {
     }
     case 'Place': return h('a.ed-link.press', { href: `https://www.google.com/maps/search/?api=1&query=${x.lat},${x.lng}`, target: '_blank', rel: 'noopener', 'data-scale': '.98' },
       h('span.lc-ico.place', icon('map-pin', true)), h('span.lc-txt', h('b', x.name || 'מקום'), h('small', x.address || '')), icon('arrow-square-out'));
+    case 'Pdf': {
+      const cover = h('span.pdf-page', { style: { aspectRatio: String(Math.min(1.5, Math.max(0.6, x.r || 0.707))) } }, icon('file-pdf'));
+      if (x.img) mediaURL(n, b, x.img).then((u) => { if (u) cover.replaceChildren(h('img', { src: u, alt: '', draggable: 'false' })); });
+      const a = h('a.ed-link.ed-pdf.press', { target: '_blank', rel: 'noopener', role: 'link', tabindex: '0', 'data-scale': '.98' },
+        cover, h('span.lc-txt', h('b', { dir: 'auto' }, pdfLabel(x)), h('small', pdfMeta(x))), icon('arrow-square-out'));
+      // a real link once the address is known, so the click opens it without a popup blocker in the way
+      const find = () => mediaURL(n, b, x.f).then((u) => { if (u) a.href = u; return u; });
+      find();
+      a.addEventListener('click', async (e) => {
+        if (a.href) return;
+        e.preventDefault();
+        if (await find()) toast('הקובץ מוכן — אפשר לפתוח', { icon: 'file-pdf' }); else toast('הקובץ עוד לא הועלה מהטלפון', { icon: 'cloud-slash' });
+      });
+      a.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !a.href) a.click(); });
+      return a;
+    }
     case 'Draw': return h('div.ed-draw', icon('pen-nib'), h('span', 'ציור — נפתח באפליקציה בטלפון'));
     default: return h('div');
   }
 }
+const pdfMeta = (x) => ['PDF', x.pages === 1 ? 'עמוד אחד' : x.pages > 1 ? `${x.pages} עמודים` : '', x.size ? fmtSize(x.size) : ''].filter(Boolean).join(' · ');
+const fmtSize = (n) => { const mb = n / 1048576; return mb >= 10 ? `${Math.round(mb)}MB` : mb >= 1 ? `${mb.toFixed(1)}MB` : `${Math.max(1, Math.floor(n / 1024))}KB`; };
 const fmtDur = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 /** Full size, paging through the block's / line's pictures (arrows, ← →). */

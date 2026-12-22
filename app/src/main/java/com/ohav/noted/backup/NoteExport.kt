@@ -130,6 +130,7 @@ object NoteExport {
             val addr = p.address.takeIf { it.isNotBlank() && it != p.name }
             if (md) listOfNotNull("[$head]($url)", addr).joinToString("  \n") else listOfNotNull(head, addr, url).joinToString("\n")
         } ?: ""
+        BlockType.Pdf -> MediaExtra.pdf(b.extra)?.let { p -> "📄 ${p.label} (PDF)".let { if (md) "_${escape(it)}_" else it } } ?: ""
         else -> null
     }
 
@@ -297,6 +298,7 @@ object NoteExport {
                 BlockType.Voice -> voice(pg, b, f)
                 BlockType.Link -> link(pg, b, f)
                 BlockType.Place -> place(pg, b, f)
+                BlockType.Pdf -> pdfFile(ctx, pg, b, f)
                 else -> textBlock(pg, b, f, counters[b.indent.coerceIn(0, 3)])
             }
             prev = b.type
@@ -561,6 +563,35 @@ object NoteExport {
             if (i > 0) y += if (lay === ul) 6f else 4f
             c.save(); c.translate(MX + 14f, y); lay.draw(c); c.restore()
             y += lay.height
+        }
+        pg.y += h
+    }
+
+    /** An attached PDF: its first page small at the right edge, its name and size beside it. */
+    private fun pdfFile(ctx: Context, pg: Pager, b: Block, f: Fonts) {
+        val p = MediaExtra.pdf(b.extra) ?: return
+        val pw = 40f
+        val ph = pw / p.r.coerceIn(.6f, 1.5f)
+        val w = CW - 28f - pw - 12f
+        val bold = paint(11.5f, f.body).apply { setFontVariationSettings("'wght' 650") }
+        val tl = layout(TextUtils.ellipsize(p.label, bold, w * 2, TextUtils.TruncateAt.END), bold, w, 1.3f)
+        val ml = layout(p.meta, paint(10f, f.body, INK2), w, 1.3f)
+        val text = tl.height + 4f + ml.height
+        val h = maxOf(text, ph) + 24f
+        pg.ensure(h)
+        val c = pg.canvas
+        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = LINE; style = Paint.Style.STROKE; strokeWidth = 1f }
+        c.drawRoundRect(RectF(MX + .5f, pg.y + .5f, MX + CW - .5f, pg.y + h - .5f), 12f, 12f, line)
+        val page = RectF(MX + CW - 14f - pw, pg.y + (h - ph) / 2f, MX + CW - 14f, pg.y + (h + ph) / 2f)
+        if (p.img.isNotEmpty()) decode(ctx, p.img, (ph * 3f).toInt())?.let { bm ->
+            c.drawBitmap(bm, null, page, Paint(Paint.FILTER_BITMAP_FLAG))
+            bm.recycle()
+        }
+        c.drawRoundRect(page, 3f, 3f, line)
+        var y = pg.y + (h - text) / 2f
+        listOf(tl, ml).forEach { lay ->
+            c.save(); c.translate(MX + 14f, y); lay.draw(c); c.restore()
+            y += lay.height + 4f
         }
         pg.y += h
     }

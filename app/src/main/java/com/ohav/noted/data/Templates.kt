@@ -119,7 +119,7 @@ class Templates(private val db: NotedDatabase) {
             return spans.map { Span(at(it.start), at(it.end), it.style) }.filter { it.end > it.start }
         }
 
-        private val MEDIA = setOf(BlockType.Images, BlockType.Voice, BlockType.Draw, BlockType.Link)
+        private val MEDIA = setOf(BlockType.Images, BlockType.Voice, BlockType.Draw, BlockType.Link, BlockType.Place, BlockType.Pdf)
 
         /** A note's rows from a template: fresh ids, so two notes never share a row. */
         fun rowsFor(t: Template): List<Block> = t.blocks.map { it.copy(id = UUID.randomUUID().toString(), done = false) }

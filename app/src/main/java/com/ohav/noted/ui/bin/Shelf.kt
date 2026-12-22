@@ -185,6 +185,7 @@ private fun preview(blocks: List<Block>, max: Int): List<String> = blocks.mapNot
         BlockType.Draw -> "ציור"
         BlockType.Link -> MediaExtra.link(b.extra)?.let { it.title.ifBlank { it.url } }
         BlockType.Place -> MediaExtra.place(b.extra)?.let { "📍 " + it.name.ifBlank { it.address } }
+        BlockType.Pdf -> MediaExtra.pdf(b.extra)?.let { "📄 " + it.label }
         else -> b.text.trim().ifEmpty { null }
     }
 }.take(max)

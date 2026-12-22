@@ -64,7 +64,7 @@ import java.time.temporal.ChronoUnit
 /** A row of an earlier version against the note now. */
 private enum class Diff { SAME, CHANGED, GONE }
 
-private fun Block.blankish() = text.isBlank() && type !in setOf(BlockType.Images, BlockType.Voice, BlockType.Draw, BlockType.Link, BlockType.Place)
+private fun Block.blankish() = text.isBlank() && type !in setOf(BlockType.Images, BlockType.Voice, BlockType.Draw, BlockType.Link, BlockType.Place, BlockType.Pdf)
 
 private fun diff(v: Block, now: Map<String, Block>): Diff {
     val h = now[v.id] ?: return if (v.blankish()) Diff.SAME else Diff.GONE
@@ -313,5 +313,6 @@ private fun lineOf(b: Block): Pair<ImageVector?, String> = when (b.type) {
     BlockType.Draw -> Ph.PencilSimple to "ציור"
     BlockType.Link -> Ph.Link to (MediaExtra.link(b.extra)?.let { it.title.ifBlank { it.url } } ?: b.text.ifBlank { "קישור" })
     BlockType.Place -> Ph.MapPin to (MediaExtra.place(b.extra)?.name ?: "מקום")
+    BlockType.Pdf -> Ph.FilePdf to (MediaExtra.pdf(b.extra)?.label ?: "PDF")
     else -> null to b.text
 }

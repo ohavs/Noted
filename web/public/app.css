@@ -260,6 +260,8 @@ mark[data-h="Red"] { background: #FF8A7A66; } mark[data-h="Orange"] { background
 .voice-text { margin: 8px 4px 0; color: var(--note-ink-2); font-size: 15px; }
 .ed-link { flex: 1; display: flex; align-items: center; gap: 12px; padding: 12px; margin: 4px 0; border-radius: 20px; background: color-mix(in srgb, var(--note-ink) 8%, transparent); text-decoration: none; color: var(--note-ink); }
 .lc-ico { width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; background: var(--note-ink); color: var(--bg); font-weight: 800; flex: none; font-size: 18px; }
+.pdf-page { width: 46px; flex: none; display: grid; place-items: center; overflow: hidden; border-radius: 6px; background: color-mix(in srgb, var(--note-ink) 10%, transparent); color: var(--note-ink-2); font-size: 22px; box-shadow: 0 1px 2px rgb(0 0 0 / .16), 0 4px 10px rgb(0 0 0 / .1); }
+.pdf-page img { width: 100%; height: 100%; object-fit: cover; background: #fff; }
 .lc-txt { flex: 1; min-width: 0; display: grid; }
 .lc-txt b, .lc-txt small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lc-txt small { color: var(--note-ink-2); }

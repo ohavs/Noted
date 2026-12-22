@@ -476,10 +476,11 @@ internal fun Line(n: NoteEntity, b: Block, c: WColors, canTick: Boolean, top: Dp
                 if (qty.isNotEmpty()) RText(qty, c.noteInk2, 13f, GlanceModifier.absolutePadding(left = 8.dp), weight = W.Medium, maxLines = 1)
             },
         )
-        BlockType.Images, BlockType.Voice, BlockType.Draw, BlockType.Link, BlockType.Place -> RText(
+        BlockType.Images, BlockType.Voice, BlockType.Draw, BlockType.Link, BlockType.Place, BlockType.Pdf -> RText(
             when (b.type) {
                 BlockType.Images -> "תמונה"; BlockType.Voice -> "הקלטה"; BlockType.Draw -> "ציור"
                 BlockType.Place -> MediaExtra.place(b.extra)?.let { "📍 " + it.name.ifBlank { it.address } } ?: "מקום"
+                BlockType.Pdf -> MediaExtra.pdf(b.extra)?.let { "📄 " + it.label } ?: "PDF"
                 else -> "קישור"
             },
             c.noteInk2, 13f, GlanceModifier.fillMaxWidth().absolutePadding(top = top, right = indent), weight = W.Medium, maxLines = 1,

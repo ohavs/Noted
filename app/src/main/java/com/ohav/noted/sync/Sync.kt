@@ -12,6 +12,7 @@ import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageException
+import com.google.firebase.storage.StorageMetadata
 import com.ohav.noted.data.Block
 import com.ohav.noted.data.BlockType
 import com.ohav.noted.data.Blocks
@@ -995,13 +996,15 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
         val known = dao.media().associateBy { it.name }
         // file → folders it may sit in (whoever added it uploads to their own folder), over every note with media
         val wanted = LinkedHashMap<String, List<String>>()
+        val pdfs = HashMap<String, String>()
         for (n in notes.all()) {
             if (!n.blocks.contains("\"x\"")) continue
             val sh = noteShadows[n.id]
             Blocks.parse(n.blocks).forEach { b ->
-                if (b.type !in MEDIA) return@forEach
                 val folders = listOfNotNull(sh?.by?.get(b.id), sh?.owner, uid).plus(sh?.members?.keys.orEmpty()).distinct()
+                // text lines too: they carry their own small pictures
                 MediaExtra.files(b).forEach { wanted.putIfAbsent(it, folders) }
+                if (b.type == BlockType.Pdf) MediaExtra.pdf(b.extra)?.let { pdfs[it.f] = it.name }
             }
         }
         val todo = wanted.filter { (name, _) -> known[name]?.uploaded != true || !Media.file(ctx, name).exists() }
@@ -1011,7 +1014,16 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
             val f = Media.file(ctx, name)
             val ok = runCatching {
                 if (f.exists()) {
-                    storage.reference.child("users/$uid/media/$name").putFile(android.net.Uri.fromFile(f)).await()
+                    val to = storage.reference.child("users/$uid/media/$name")
+                    val from = android.net.Uri.fromFile(f)
+                    // a PDF opens from the web as itself, under its own name
+                    pdfs[name]?.let { own ->
+                        to.putFile(
+                            from,
+                            StorageMetadata.Builder().setContentType("application/pdf")
+                                .setContentDisposition("inline; filename*=UTF-8''" + android.net.Uri.encode(own)).build(),
+                        ).await()
+                    } ?: to.putFile(from).await()
                     dao.putMedia(MediaSyncEntity(name, uid, true))
                 } else {
                     val tmp = File(f.parentFile, "$name.part")
@@ -1046,7 +1058,6 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
     }
 
     companion object {
-        private val MEDIA = setOf(BlockType.Images, BlockType.Voice, BlockType.Draw, BlockType.Link)
         /** How long a shared folder outlives its deleted category (longer than the undo toast). */
         private const val FOLDER_GRACE = 15_000L
         const val PLACES = "places"

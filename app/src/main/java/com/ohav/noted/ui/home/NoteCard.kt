@@ -336,6 +336,7 @@ private fun Summary(n: NoteEntity, blocks: List<Block>, hit: Search.Hit?, modifi
                 BlockType.Voice -> Icon(Ph.Waveform, "מתוך הקלטה", Modifier.size(17.dp), tint = c.noteInk2)
                 BlockType.Link -> Icon(Ph.Link, "מתוך קישור", Modifier.size(17.dp), tint = c.noteInk2)
                 BlockType.Place -> Icon(Ph.MapPin, "מתוך מקום", Modifier.size(17.dp), tint = c.noteInk2)
+                BlockType.Pdf -> Icon(Ph.FilePdf, "שם של קובץ PDF", Modifier.size(17.dp), tint = c.noteInk2)
                 else -> Unit
             }
             Text(AnnotatedString(Search.excerpt(line.text, hit.q)).lit(hit.q, c.noteInk), style = t.snippet, color = c.noteInk2, maxLines = 1, overflow = TextOverflow.Ellipsis)

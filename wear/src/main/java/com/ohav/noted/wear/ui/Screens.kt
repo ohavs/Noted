@@ -377,6 +377,7 @@ private fun LineView(l: Line, num: Int, tint: Color, enabled: Boolean, onToggle:
         "Divider" -> Box(Modifier.padding(vertical = 4.dp).width(48.dp).height(1.dp).background(C.ink3))
         "Images" -> if (l.files.isEmpty()) MediaLine(Ph.Image, tint, if (l.text == "1") "תמונה" else "${l.text} תמונות", null) else PicsLine(l)
         "Place" -> MediaLine(Ph.MapPin, tint, l.text.ifBlank { "מקום" }, null)
+        "Pdf" -> MediaLine(Ph.FilePdf, tint, l.text.ifBlank { "PDF" }, null)
         "Voice" -> MediaLine(Ph.Waveform, tint, "הקלטה · ${mmss(l.ms)}", l.text.ifBlank { null })
         "Link" -> MediaLine(Ph.Link, tint, l.text.ifBlank { "קישור" }, null)
         "Draw" -> MediaLine(Ph.ScribbleLoop, tint, "ציור", null)
