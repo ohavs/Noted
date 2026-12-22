@@ -1,6 +1,6 @@
 import { boot, onUser, signIn, logOut, fb } from './fb.js';
 import { qrPanel, ensureLinked, watchDevice, cutNotice, prefetchPair } from './link.js';
-import { S, start, stop, changed, COLORS, createNote, setMeta, pinnedIn, pinFields, toggleCheck, writeBlocks, deleteForever, createCategory, remId, deleteAccount, pdfLabel } from './model.js';
+import { S, start, stop, changed, COLORS, createNote, setMeta, pinnedIn, pinFields, toggleCheck, writeBlocks, deleteForever, createCategory, remId, deleteAccount, pdfLabel, wantOcr } from './model.js';
 import { h, $, icon, applyMotion, applyTheme, toast, sheet, confirmDialog, promptDialog, haptic, settings, animate, fmtRel } from './ui.js';
 import { toHTML, clean, esc } from './rich.js';
 import { openEditor } from './editor.js';
@@ -138,7 +138,7 @@ function buildShell() {
         h('button.icon-btn.press.only-narrow', { 'aria-label': 'תפריט', on: { click: openDrawer } }, icon('list')),
         h('h1#title.giant'),
         h('label.search', icon('magnifying-glass'),
-          h('input#q', { placeholder: 'חיפוש בפתקים', type: 'search', on: { input: (e) => { ui.query = e.target.value; renderView(); } } })),
+          h('input#q', { placeholder: 'חיפוש בפתקים', type: 'search', on: { input: (e) => { ui.query = e.target.value; if (ui.query.trim()) wantOcr(); renderView(); } } })),
         h('button#new.btn.accent.press', { on: { click: newNote } }, icon('plus'), h('span.hide-narrow', 'פתק חדש')),
       ),
       h('div#strip'),
@@ -189,7 +189,18 @@ function saysOf(b) {
   const parts = b.type === 'Voice' ? [x.text] : b.type === 'Link' ? [x.title, x.site, x.desc, x.url] : b.type === 'Pdf' ? [pdfLabel(x)] : [x.name, x.address];
   return parts.filter(Boolean).join(' · ');
 }
-const hitOf = (n, q) => n.blocks.find((b) => saysOf(b).toLowerCase().includes(q));
+/** The text the phone read in a block's pictures (or its PDF). */
+function readIn(b) {
+  if (!S.ocr.size || !b.x || ['Voice', 'Link', 'Place', 'Draw'].includes(b.type)) return [];
+  let x = {}; try { x = JSON.parse(b.x); } catch { /* */ }
+  return (b.type === 'Pdf' ? [x.f] : (x.pics || []).map((p) => p.f)).map((f) => S.ocr.get(f)).filter(Boolean);
+}
+/** Where [q] is in a note: {b, text, read}. What was written wins over what a picture says. */
+function hitOf(n, q) {
+  for (const b of n.blocks) { const text = saysOf(b); if (text.toLowerCase().includes(q)) return { b, text, read: false }; }
+  if (S.ocr.size) for (const b of n.blocks) { const text = readIn(b).find((t) => t.toLowerCase().includes(q)); if (text) return { b, text, read: true }; }
+  return null;
+}
 /** One line with [q] near its start, so a match deep in a long text isn't cut off. */
 function excerpt(text, q, lead = 24) {
   const flat = text.replace(/\s+/g, ' ').trim();
@@ -308,7 +319,7 @@ function card(n) {
   // searching: a match the card doesn't show (further down, or inside a recording / link / place) gets a line of its own
   const q = ui.query.trim().toLowerCase();
   const hit = q ? hitOf(n, q) : null;
-  const hidden = hit && (!shown.includes(hit) || ['Voice', 'Link', 'Place', 'Pdf'].includes(hit.type));
+  const hidden = hit && (hit.read || !shown.includes(hit.b) || ['Voice', 'Link', 'Place', 'Pdf'].includes(hit.b.type));
   const el = h(`article.card.press`, { 'data-scale': '.985', tabindex: 0, style: { background: `var(--n-${n.color.toLowerCase()})` }, dataset: { id: n.id } },
     h('div.card-top',
       n.title ? h('h3.card-title', clean(n.title)) : null,
@@ -320,7 +331,7 @@ function card(n) {
       ),
     ),
     h('div.card-body', ...shown.map((b) => cardBlock(n, b))),
-    hidden ? h('div.card-hit', icon({ Voice: 'waveform', Link: 'link', Place: 'map-pin', Pdf: 'file-pdf' }[hit.type] || 'magnifying-glass'), h('span', excerpt(saysOf(hit), q))) : null,
+    hidden ? h('div.card-hit', icon({ Voice: 'waveform', Link: 'link', Place: 'map-pin', Pdf: 'file-pdf' }[hit.b.type] || (hit.read ? 'image' : 'magnifying-glass')), h('span', excerpt(hit.text, q))) : null,
     doneCount ? h('div.card-more', `${doneCount} סומנו`) : null,
     rem || prem ? h('div.card-rems', rem ? reminderChip(rem) : null, prem ? placeChip(prem) : null) : null,
     n.shared ? avatars(n) : null,

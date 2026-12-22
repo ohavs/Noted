@@ -21,6 +21,8 @@ export const S = {
   places: new Map(),
   placeRems: new Map(),
   screens: [],
+  /** Media file name → the text the phone read in it; filled from the first search on ([wantOcr]). */
+  ocr: new Map(),
   ready: { notes: false, cats: false },
   listeners: new Set(),
 };
@@ -89,10 +91,24 @@ export function start(user) {
   setDoc(doc(db, 'users', me), { name: user.displayName || '', email: user.email || '', photo: user.photoURL || null, seenAt: serverTimestamp() }, { merge: true }).catch(() => {});
 }
 
+let ocrOn = false;
+/** What pictures and PDFs say, read by the phone: fetched only once someone searches. */
+export function wantOcr() {
+  if (ocrOn || !S.user) return;
+  ocrOn = true;
+  unsub.push(onSnapshot(collection(fb.db, 'users', S.user.uid, 'ocr'), (s) => {
+    for (const ch of s.docChanges()) {
+      if (ch.type === 'removed') S.ocr.delete(ch.doc.id);
+      else S.ocr.set(ch.doc.id, String(ch.doc.get('t') || '').replace(/\s+/g, ' '));
+    }
+    changed('ocr');
+  }, () => {}));
+}
+
 export function stop() {
   unsub.forEach((u) => u());
   unsub = [];
-  S.notes.clear(); S.all.clear(); S.cats = []; S.reminders.clear(); S.places.clear(); S.placeRems.clear(); S.screens = [];
+  S.notes.clear(); S.all.clear(); S.cats = []; S.reminders.clear(); S.places.clear(); S.placeRems.clear(); S.screens = []; S.ocr.clear(); ocrOn = false;
   S.ready = { notes: false, cats: false };
 }
 
