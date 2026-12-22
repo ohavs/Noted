@@ -2,11 +2,18 @@
 # Runs on an emulator (ocr-probe.yml): shares a picture and a PDF to the release build and checks what was read in them.
 set -u
 cd "$(dirname "$0")"
+python3 -c "import PIL" 2>/dev/null || pip install -q pillow --break-system-packages
 OUT=../../probe-out; mkdir -p $OUT
 PKG=com.ohav.noted
 adb root; sleep 3; adb wait-for-device
 adb install -r ../../app/build/outputs/apk/github/release/app-github-release.apk || exit 1
 adb logcat -c
+
+shot() { # a small jpeg of the screen, as base64 between markers
+  adb exec-out screencap -p > $OUT/s.png
+  python3 -c "from PIL import Image; i=Image.open('$OUT/s.png').convert('RGB'); i.thumbnail((400,900)); i.save('$OUT/s.jpg',quality=45)" || return 0
+  echo "SHOT $1"; base64 -w 4000 $OUT/s.jpg; echo "ENDSHOT"
+}
 
 tap() { # taps the first thing on screen whose text is $1
   for _ in $(seq 1 12); do
@@ -16,14 +23,18 @@ tap() { # taps the first thing on screen whose text is $1
 import re,sys
 for m in re.finditer(r'<node [^>]*>',open(sys.argv[2],encoding='utf8').read()):
     n=m.group(0)
-    if f'text="{sys.argv[1]}"' in n or f'content-desc="{sys.argv[1]}"' in n:
+    if f'text="{sys.argv[1]}' in n or f'content-desc="{sys.argv[1]}' in n:
         a=list(map(int,re.findall(r'\d+',re.search(r'bounds="([^"]*)"',n).group(1)))); print((a[0]+a[2])//2,(a[1]+a[3])//2); break
 P
 )
     if [ -n "$B" ]; then adb shell input tap $B; return 0; fi
     sleep 2
   done
-  echo "::warning::no \"$1\" on screen"; return 1
+  echo "::warning::no \"$1\" on screen"
+  # what is there instead (artifacts can't always be fetched: a small picture goes in the log)
+  grep -o ' \(text\|content-desc\)="[^"]\+"' $OUT/ui.xml | head -40; wc -c $OUT/ui.xml
+  adb shell dumpsys activity activities | grep -m3 'ResumedActivity'
+  shot "no-$1"; return 1
 }
 
 share() { # file, mime
