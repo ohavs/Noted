@@ -161,9 +161,13 @@ export async function createNote({ title = '', blocks = null, color = null, cate
   const list = blocks || [{ id: uuid(), type: 'P', text: '', done: false, indent: 0, spans: [], x: '' }];
   list.forEach((b, i) => { b.o = i + 1; });
   const minPos = Math.min(0, ...[...S.all.values()].map((x) => x.position));
-  // no category asked for ("all notes"): the first one this screen shows — never one locked here,
-  // or the new note would vanish the moment it lands
-  if (!categoryId) categoryId = S.cats.find((c) => !hidden({ categoryId: c.id }))?.id || '';
+  // no category asked for ("all notes"): "בית", else the first — the phone's rule (CatTree.home). Never
+  // one locked here, or the new note would vanish the moment it lands
+  if (!categoryId) {
+    const open = S.cats.filter((c) => !hidden({ categoryId: c.id }));
+    const tops = open.filter((c) => !c.parent);
+    categoryId = (tops.find((c) => c.name.trim() === 'בית') || tops.find((c) => c.id === 'home') || tops[0] || open[0])?.id || '';
+  }
   const cat = S.cats.find((c) => c.id === categoryId);
   await setDoc(doc(fb.db, 'notes', id), {
     title, color: color || COLORS[Math.floor(Math.random() * COLORS.length)], categoryId,

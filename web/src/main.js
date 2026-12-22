@@ -180,7 +180,40 @@ const byOrder = (a, b) => (pinnedIn(b, ui.view) - pinnedIn(a, ui.view)) || (a.po
 function matches(n, q) {
   if (!q) return true;
   q = q.trim().toLowerCase();
-  return n.title.toLowerCase().includes(q) || n.blocks.some((b) => b.text.toLowerCase().includes(q));
+  return n.title.toLowerCase().includes(q) || !!hitOf(n, q);
+}
+/** What a block says to a search: its text, or a recording's transcript / a link's / a place's words. */
+function saysOf(b) {
+  if (!['Voice', 'Link', 'Place'].includes(b.type)) return clean(b.text);
+  let x = {}; try { x = JSON.parse(b.x || '{}'); } catch { /* */ }
+  const parts = b.type === 'Voice' ? [x.text] : b.type === 'Link' ? [x.title, x.site, x.desc, x.url] : [x.name, x.address];
+  return parts.filter(Boolean).join(' · ');
+}
+const hitOf = (n, q) => n.blocks.find((b) => saysOf(b).toLowerCase().includes(q));
+/** One line with [q] near its start, so a match deep in a long text isn't cut off. */
+function excerpt(text, q, lead = 24) {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  const at = flat.toLowerCase().indexOf(q);
+  if (at <= lead) return flat;
+  const sp = flat.indexOf(' ', at - lead);
+  return '…' + flat.slice(sp >= 0 && sp < at ? sp + 1 : at);
+}
+/** Lights up the searched words in [root] (CSS highlights: the markup stays as it is). */
+function lightUp(root, q) {
+  if (!window.CSS?.highlights || !window.Highlight) return;
+  CSS.highlights.delete('found');
+  if (!q) return;
+  const at = [];
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+    if (!t.parentElement.closest('.card-title, .card-body, .card-hit')) continue;
+    const low = t.data.toLowerCase();
+    for (let i = low.indexOf(q); i >= 0; i = low.indexOf(q, i + q.length)) {
+      if (i + q.length > t.length) break;
+      const g = new Range(); g.setStart(t, i); g.setEnd(t, i + q.length); at.push(g);
+    }
+  }
+  if (at.length) CSS.highlights.set('found', new Highlight(...at));
 }
 
 function render(what) {
@@ -235,8 +268,9 @@ function renderView() {
   let list;
   if (v === 'archive') list = [...S.notes.values()].filter((n) => n.archived && !n.trashedAt).sort((a, b) => b.updatedAt - a.updatedAt);
   else if (v === 'trash') list = [...S.notes.values()].filter((n) => n.trashedAt).sort((a, b) => b.trashedAt - a.trashedAt);
-  // a search from "all notes" finds shared notes too
-  else list = live().filter((n) => (v === 'all' && ui.query.trim()) || inView(n)).sort(byOrder);
+  // a search from "all notes" finds shared notes too, and the archive (listed last)
+  else if (v === 'all' && ui.query.trim()) list = [...S.notes.values()].filter((n) => !n.trashedAt).sort((a, b) => (!!a.archived - !!b.archived) || byOrder(a, b));
+  else list = live().filter(inView).sort(byOrder);
   list = list.filter((n) => matches(n, ui.query));
   if (!list.length) return view.replaceChildren(empty(v));
   const pinned = v === 'all' || v.startsWith('cat:') ? list.filter((n) => pinnedIn(n, v)) : [];
@@ -248,6 +282,7 @@ function renderView() {
     pinned.length && rest.length ? h('div.group-label', 'השאר') : null,
     rest.length ? grid(rest) : null,
   ].filter(Boolean));
+  lightUp(view, ui.query.trim().toLowerCase());
 }
 
 function skeleton() { return h('div.grid', ...[0, 1, 2, 3, 4, 5].map((i) => h('div.card.skel', { style: { height: 140 + (i % 3) * 60 + 'px' } }))); }
@@ -270,16 +305,22 @@ function card(n) {
   const shown = n.blocks.filter((b) => b.type !== 'Check' || !b.done).slice(0, 9);
   const doneCount = n.blocks.filter((b) => b.type === 'Check' && b.done).length;
   const checks = n.blocks.filter((b) => b.type === 'Check');
+  // searching: a match the card doesn't show (further down, or inside a recording / link / place) gets a line of its own
+  const q = ui.query.trim().toLowerCase();
+  const hit = q ? hitOf(n, q) : null;
+  const hidden = hit && (!shown.includes(hit) || ['Voice', 'Link', 'Place'].includes(hit.type));
   const el = h(`article.card.press`, { 'data-scale': '.985', tabindex: 0, style: { background: `var(--n-${n.color.toLowerCase()})` }, dataset: { id: n.id } },
     h('div.card-top',
       n.title ? h('h3.card-title', clean(n.title)) : null,
       h('div.card-flags',
+        q && n.archived ? h('span', { title: 'בארכיון' }, icon('archive')) : null,
         pinnedIn(n, ui.view) ? icon('push-pin', true) : null,
         n.shared ? icon('users-three', true) : null,
         checks.length ? ring(checks.filter((b) => b.done).length / checks.length) : null,
       ),
     ),
     h('div.card-body', ...shown.map((b) => cardBlock(n, b))),
+    hidden ? h('div.card-hit', icon({ Voice: 'waveform', Link: 'link', Place: 'map-pin' }[hit.type] || 'magnifying-glass'), h('span', excerpt(saysOf(hit), q))) : null,
     doneCount ? h('div.card-more', `${doneCount} סומנו`) : null,
     rem || prem ? h('div.card-rems', rem ? reminderChip(rem) : null, prem ? placeChip(prem) : null) : null,
     n.shared ? avatars(n) : null,

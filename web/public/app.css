@@ -135,6 +135,10 @@ a { color: inherit; }
 .chk svg { width: 14px; height: 14px; fill: none; stroke: var(--bg); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 16; stroke-dashoffset: 16; transition: stroke-dashoffset var(--dur-glide) var(--ease-glide); }
 .done > .chk { background: var(--note-ink); box-shadow: none; }
 .done > .chk svg { stroke-dashoffset: 0; }
+.card-hit { display: flex; gap: 7px; align-items: flex-start; margin-top: 8px; font-size: 14px; color: var(--note-ink-2); overflow-wrap: anywhere; }
+.card-hit i { flex: none; font-size: 16px; margin-top: 2px; }
+.card-hit span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+::highlight(found) { background-color: color-mix(in srgb, var(--note-ink) 20%, transparent); color: var(--note-ink); }
 .card-more { margin-top: 8px; font-size: 13px; color: var(--note-ink-2); font-weight: 600; }
 .rem-chip { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; height: 30px; padding: 0 12px; border-radius: 99px; background: color-mix(in srgb, var(--note-ink) 9%, transparent); font-size: 13.5px; font-weight: 700; color: var(--note-ink); }
 .rem-chip.sm { height: 24px; margin: 4px 0 0; padding: 0 9px; font-size: 12.5px; }
