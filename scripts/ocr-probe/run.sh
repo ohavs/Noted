@@ -21,7 +21,9 @@ tap() { # taps the first thing on screen whose text is $1
   for _ in $(seq 1 ${TRIES:-12}); do
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
     adb exec-out cat /sdcard/ui.xml > $OUT/ui.xml
-    B=$(python3 - "$1" $OUT/ui.xml <<'P'
+    # an "isn't responding" dialog (the emulator's launcher) covers everything: close it, look again
+    WANT="$1"; grep -q 'text="Close app"' $OUT/ui.xml && WANT="Close app"
+    B=$(python3 - "$WANT" $OUT/ui.xml <<'P'
 import re,sys
 for m in re.finditer(r'<node [^>]*>',open(sys.argv[2],encoding='utf8').read()):
     n=m.group(0)
@@ -29,7 +31,7 @@ for m in re.finditer(r'<node [^>]*>',open(sys.argv[2],encoding='utf8').read()):
         a=list(map(int,re.findall(r'\d+',re.search(r'bounds="([^"]*)"',n).group(1)))); print((a[0]+a[2])//2,(a[1]+a[3])//2); break
 P
 )
-    if [ -n "$B" ]; then adb shell input tap $B; return 0; fi
+    if [ -n "$B" ]; then adb shell input tap $B; [ "$WANT" = "$1" ] && return 0; fi
     sleep 2
   done
   echo "::warning::no \"$1\" on screen"
@@ -51,6 +53,7 @@ share() { # file, mime
 
 # the first launch after install compiles and seeds; give it a moment
 adb shell am start -W -n $PKG/.MainActivity; sleep 8
+TRIES=3 tap "nothing" >/dev/null 2>&1 || true # only to clear such a dialog
 share photo.png image/png
 share contract.pdf application/pdf
 for _ in $(seq 1 30); do
