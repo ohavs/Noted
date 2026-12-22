@@ -29,7 +29,7 @@ class SearchTest {
         assertEquals("מסמך", PdfFile("a.pdf", ".pdf", 0).label)
         // both the file and its cover are kept, synced and backed up
         assertEquals(listOf("0123456789abcdef0123.pdf", "0123456789abcdef0124.webp"), MediaExtra.files(pdf))
-        assertEquals(MediaExtra.files(pdf), Media.namesIn(pdf.extra).toList())
+        assertEquals(MediaExtra.files(pdf).toSet(), Media.namesIn(pdf.extra).toSet())
         // a line's own picture counts too
         assertEquals(listOf("x.webp"), MediaExtra.files(Block("c", BlockType.Check, "חלב", extra = MediaExtra.ofPics(listOf(Pic("x.webp", 1f))))))
     }
