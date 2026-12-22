@@ -51,7 +51,8 @@ data class PdfFile(val f: String, val name: String, val size: Long, val pages: I
     /** "PDF · 3 עמודים · 1.2MB" */
     val meta: String
         get() = listOfNotNull(
-            "PDF",
+            // the mark keeps "PDF · 12" from reading as one left-to-right run
+            "PDF\u200F",
             when { pages <= 0 -> null; pages == 1 -> "עמוד אחד"; else -> "$pages עמודים" },
             if (size > 0) Media.fmtSize(size) else null,
         ).joinToString(" · ")

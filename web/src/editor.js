@@ -215,7 +215,7 @@ function media(b) {
       const cover = h('span.pdf-page', { style: { aspectRatio: String(Math.min(1.5, Math.max(0.6, x.r || 0.707))) } }, icon('file-pdf'));
       if (x.img) mediaURL(n, b, x.img).then((u) => { if (u) cover.replaceChildren(h('img', { src: u, alt: '', draggable: 'false' })); });
       const a = h('a.ed-link.ed-pdf.press', { target: '_blank', rel: 'noopener', role: 'link', tabindex: '0', 'data-scale': '.98' },
-        cover, h('span.lc-txt', h('b', { dir: 'auto' }, pdfLabel(x)), h('small', pdfMeta(x))), icon('arrow-square-out'));
+        cover, h('span.lc-txt', h('b', h('bdi', pdfLabel(x))), h('small', pdfMeta(x))), icon('arrow-square-out'));
       // a real link once the address is known, so the click opens it without a popup blocker in the way
       const find = () => mediaURL(n, b, x.f).then((u) => { if (u) a.href = u; return u; });
       find();
@@ -231,7 +231,7 @@ function media(b) {
     default: return h('div');
   }
 }
-const pdfMeta = (x) => ['PDF', x.pages === 1 ? 'עמוד אחד' : x.pages > 1 ? `${x.pages} עמודים` : '', x.size ? fmtSize(x.size) : ''].filter(Boolean).join(' · ');
+const pdfMeta = (x) => ['PDF\u200F', x.pages === 1 ? 'עמוד אחד' : x.pages > 1 ? `${x.pages} עמודים` : '', x.size ? fmtSize(x.size) : ''].filter(Boolean).join(' · ');
 const fmtSize = (n) => { const mb = n / 1048576; return mb >= 10 ? `${Math.round(mb)}MB` : mb >= 1 ? `${mb.toFixed(1)}MB` : `${Math.max(1, Math.floor(n / 1024))}KB`; };
 const fmtDur = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 

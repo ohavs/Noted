@@ -24,8 +24,8 @@ class SearchTest {
 
     @Test fun pdfPayload() {
         val p = MediaExtra.pdf(pdf.extra)!!
-        assertEquals("PDF · 3 עמודים · 1.2MB", p.meta)
-        assertEquals("PDF · עמוד אחד · 5KB", PdfFile("a.pdf", "a.pdf", 5200, 1).meta)
+        assertEquals("PDF\u200F · 3 עמודים · 1.2MB", p.meta)
+        assertEquals("PDF\u200F · עמוד אחד · 5KB", PdfFile("a.pdf", "a.pdf", 5200, 1).meta)
         assertEquals("מסמך", PdfFile("a.pdf", ".pdf", 0).label)
         // both the file and its cover are kept, synced and backed up
         assertEquals(listOf("0123456789abcdef0123.pdf", "0123456789abcdef0124.webp"), MediaExtra.files(pdf))

@@ -89,8 +89,8 @@ fun PdfCard(p: PdfFile, compact: Boolean = false, modifier: Modifier = Modifier)
         Spacer(Modifier.width(if (compact) 14.dp else 18.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
-                p.label,
-                style = t.note.copy(fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 21.sp, textDirection = TextDirection.Content),
+                own(p.label),
+                style = t.note.copy(fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 21.sp, textDirection = TextDirection.Rtl),
                 color = c.noteInk, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis,
             )
             val line = when {
@@ -116,8 +116,8 @@ fun PdfInRow(name: String, got: PdfIn?) {
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                pdf?.label ?: PdfFile("", name, 0).label,
-                style = t.label.copy(textDirection = TextDirection.Content), color = c.noteInk, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                own(pdf?.label ?: PdfFile("", name, 0).label),
+                style = t.label.copy(textDirection = TextDirection.Rtl), color = c.noteInk, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             Text(
                 when (got) {
@@ -148,5 +148,8 @@ private fun PdfPage(img: String, r: Float, w: Dp, stacked: Boolean) {
         }
     }
 }
+
+/** A file name keeps its own direction inside, while the line still starts next to the page. */
+private fun own(name: String) = "\u2068$name\u2069"
 
 private val PAPER_BACK = Color(0xFFEDEAE4)

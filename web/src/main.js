@@ -384,7 +384,7 @@ function cardBlock(n, b) {
     case 'Draw': return h('div.cb-media', icon('pen-nib'), 'ציור');
     case 'Link': { let u = ''; try { u = new URL(JSON.parse(b.x).url).hostname.replace(/^www\./, ''); } catch { /* */ } return h('div.cb-media', icon('link'), u || 'קישור'); }
     case 'Place': { let nm = ''; try { nm = JSON.parse(b.x).name; } catch { /* */ } return h('div.cb-media', icon('map-pin'), nm || 'מקום'); }
-    case 'Pdf': { let x = {}; try { x = JSON.parse(b.x); } catch { /* */ } return h('div.cb-media', icon('file-pdf'), h('span', { dir: 'auto' }, pdfLabel(x))); }
+    case 'Pdf': { let x = {}; try { x = JSON.parse(b.x); } catch { /* */ } return h('div.cb-media', icon('file-pdf'), h('bdi', pdfLabel(x))); }
     default: return clean(b.text).trim() ? h('div.cb-p', { html }) : null;
   }
 }
