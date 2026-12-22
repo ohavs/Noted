@@ -47,6 +47,7 @@ class Bin(
             notes.versions.dropNotes(listOf(n.id))
             sync.discard(n.id)
             withContext(Dispatchers.IO) { files.forEach { Media.file(ctx, it).delete() } }
+            sync.forgetRead(files)
             // not awaited: offline, the delete waits like any other write; others' uploads stay (rules)
             if (sh.isOwner && storage != null) files.forEach { f -> runCatching { storage.reference.child("users/$uid/media/$f").delete() } }
         }

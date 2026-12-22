@@ -37,6 +37,8 @@ class NotedApp : Application() {
     lateinit var templates: com.ohav.noted.data.Templates private set
     lateinit var wear: com.ohav.noted.wear.WearLink private set
 
+    lateinit var ocr: com.ohav.noted.data.Ocr private set
+
     @OptIn(FlowPreview::class)
     override fun onCreate() {
         super.onCreate()
@@ -59,6 +61,8 @@ class NotedApp : Application() {
         bin = com.ohav.noted.sync.Bin(this, notes, reminders, places, account, sync, sharing)
         // the watch app's copy of the notes follows every change (a no-op without Wear OS)
         wear = com.ohav.noted.wear.WearLink(this).also { it.start() }
+        // the text in pictures and PDFs, for search
+        ocr = com.ohav.noted.data.Ocr(this, db, scope).also { it.start() }
         scope.launch { notes.seedIfEmpty() }
         // a new note left empty when the app went away with it open: gone, like closing it would have
         val launched = System.currentTimeMillis()
@@ -77,6 +81,7 @@ class NotedApp : Application() {
             db.sync().shadows().forEach { keep += com.ohav.noted.data.Media.namesIn(it.json) }
             val gone = com.ohav.noted.data.Media.sweep(this@NotedApp, keep)
             gone.chunked(500).forEach { db.sync().dropMedia(it) }
+            sync.forgetRead(gone)
         }
         scope.launch { updater.check(quiet = true) }
         // anything missed while we weren't running rings now; after that, every change re-arms the alarm

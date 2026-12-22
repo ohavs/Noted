@@ -124,6 +124,13 @@ object MediaExtra {
     fun ofPdf(p: PdfFile): String = JSONObject()
         .put("f", p.f).put("name", p.name).put("size", p.size).put("pages", p.pages).put("img", p.img).put("r", p.r.toDouble()).toString()
 
+    /** Files with text to be read out of them (see [Ocr]): pictures, scans, a line's own pictures, a PDF. */
+    fun readable(b: Block): List<String> = when (b.type) {
+        BlockType.Pdf -> listOfNotNull(pdf(b.extra)?.f)
+        BlockType.Voice, BlockType.Link, BlockType.Draw, BlockType.Place, BlockType.Divider -> emptyList()
+        else -> if (b.extra.isEmpty()) emptyList() else pics(b.extra).map { it.f }
+    }
+
     /** Every media file a block points at (for cleanup / sync later). */
     fun files(b: Block): List<String> = when (b.type) {
         BlockType.Images -> pics(b.extra).map { it.f }

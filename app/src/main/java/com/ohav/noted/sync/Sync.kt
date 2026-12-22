@@ -248,6 +248,15 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
                     if (gone.isNotEmpty()) db.versions().delete(gone.map { it.id })
                 }
             }
+            // the text read out of my pictures: the site and Windows search it (users/{uid}/ocr/{file name})
+            launch {
+                primed.first { it }
+                val col = fs.collection("users").document(uid).collection("ocr")
+                db.ocr().observeUnsynced().debounce(1500).collect { list ->
+                    list.forEach { col.document(it.name).set(mapOf("t" to it.text)) }
+                    list.map { it.name }.chunked(500).forEach { db.ocr().markSynced(it) }
+                }
+            }
             launch {
                 primed.first { it }
                 mediaKick.receiveAsFlow().debounce(1500).collect { runCatching { media(uid) } }
@@ -277,6 +286,7 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
         if (prefs.getString("uid", null) != uid) {
             dao.clearShadows()
             dao.clearMedia()
+            db.ocr().unsyncAll()
             prefs.edit().putString("uid", uid).apply()
         }
         noteShadows.clear(); catShadows.clear(); remShadows.clear(); plShadows.clear(); folders.clear(); doomed.clear(); foldersSeen = false
@@ -339,6 +349,16 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
     }
 
     /** The cloud already has this note (it can be shared). */
+    /** These media files are gone for good: so is the text read out of them, here and in the cloud. */
+    suspend fun forgetRead(names: Collection<String>) {
+        val rows = db.ocr().all().filter { it.name in names }
+        if (rows.isEmpty()) return
+        rows.map { it.name }.chunked(500).forEach { db.ocr().drop(it) }
+        val uid = account.user.value?.uid ?: return
+        val col = runCatching { FirebaseFirestore.getInstance().collection("users").document(uid).collection("ocr") }.getOrNull() ?: return
+        rows.filter { it.synced }.forEach { col.document(it.name).delete() }
+    }
+
     suspend fun inCloud(id: String): Boolean = mutex.withLock { noteShadows[id]?.let { !it.gone } == true }
 
     private suspend fun pullNotes(s: QuerySnapshot, uid: String) {

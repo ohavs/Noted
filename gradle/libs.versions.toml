@@ -25,6 +25,7 @@ wearTiles = "1.4.1"
 wearProtolayout = "1.2.1"
 wearRemote = "1.1.0"
 concurrentFutures = "1.2.0"
+tesseract = "4.9.0"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -66,6 +67,7 @@ wear-tiles = { module = "androidx.wear.tiles:tiles", version.ref = "wearTiles" }
 wear-protolayout = { module = "androidx.wear.protolayout:protolayout", version.ref = "wearProtolayout" }
 wear-remote = { module = "androidx.wear:wear-remote-interactions", version.ref = "wearRemote" }
 concurrent-futures = { module = "androidx.concurrent:concurrent-futures", version.ref = "concurrentFutures" }
+tesseract = { module = "cz.adaptech.tesseract4android:tesseract4android", version.ref = "tesseract" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

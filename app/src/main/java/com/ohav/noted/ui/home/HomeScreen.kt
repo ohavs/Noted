@@ -179,14 +179,17 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
     val archived by app.notes.archived.collectAsStateWithLifecycle(initialValue = emptyList())
     val trashed by app.notes.trashed.collectAsStateWithLifecycle(initialValue = emptyList())
     val pool = remember(notesOrNull, notes, archived, searching) { if (searching) notesOrNull.orEmpty() + archived else notes }
-    val linesOf = remember { HashMap<String, Pair<String, List<Search.Line>>>() }
-    val hits: Map<String, Search.Hit> = remember(pool, searching, query, privacy.flags) {
+    // what the pictures and PDFs say (read in the background)
+    val read by remember(searching) { if (searching) app.ocr.found else kotlinx.coroutines.flow.flowOf(emptyMap()) }
+        .collectAsStateWithLifecycle(initialValue = emptyMap())
+    val linesOf = remember(read) { HashMap<String, Pair<String, List<Search.Line>>>() }
+    val hits: Map<String, Search.Hit> = remember(pool, searching, query, privacy.flags, read) {
         val q = query.trim()
         if (!searching || q.isEmpty()) emptyMap() else buildMap {
             pool.forEach { n ->
                 // a locked note is found by its title only
                 val body = if (privacy.locked(n.id)) null else linesOf[n.id]?.takeIf { it.first == n.blocks }?.second
-                    ?: Search.lines(Blocks.parse(n.blocks)).also { linesOf[n.id] = n.blocks to it }
+                    ?: Search.lines(Blocks.parse(n.blocks), read).also { linesOf[n.id] = n.blocks to it }
                 Search.find(q, n.title, body)?.let { put(n.id, it) }
             }
         }

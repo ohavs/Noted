@@ -40,6 +40,31 @@ class SearchTest {
         assertEquals(true, Media.copyUpTo(ByteArray(300_000).inputStream(), java.io.ByteArrayOutputStream(), 100_000) in 100_001..299_999)
     }
 
+    @Test fun findsWhatPicturesSay() {
+        val scan = Block("i", BlockType.Images, extra = MediaExtra.ofPics(listOf(Pic("a.webp", 1f), Pic("b.webp", 1f, doc = true))))
+        val milk = Block("c", BlockType.Check, "חלב", extra = MediaExtra.ofPics(listOf(Pic("c.webp", 1f))))
+        val all = Search.lines(listOf(scan, milk, pdf), mapOf("b.webp" to "דמי השכירות\nהחודשיים", "c.webp" to "חלב תנובה 3%", "0123456789abcdef0123.pdf" to "סעיף ביטול"))
+        // a phrase broken over two printed lines
+        assertEquals(BlockType.Images, Search.find("השכירות החודשיים", "", all)?.line?.type)
+        assertEquals(BlockType.Images, Search.find("תנובה", "", all)?.line?.type)
+        assertEquals(BlockType.Pdf, Search.find("ביטול", "", all)?.line?.type)
+        // what was written comes before what a picture says
+        assertEquals(BlockType.Check, Search.find("חלב", "", all)?.line?.type)
+        assertEquals(1, Search.lines(listOf(scan, milk)).size)
+    }
+
+    @Test fun ocrKeepsWordsAndDropsNoise() {
+        fun w(t: String, sure: Int, first: Boolean = false) = OcrText.Word(t, sure.toFloat(), first)
+        // real readings of a sharp page; a doubtful word stays in a line that is clearly text
+        assertEquals(
+            "דמי השכירות החודששיים 4,800 ש\"ח\nWi-Fi password: Sunrise2024",
+            OcrText.clean(listOf(w("דמי", 92, true), w("השכירות", 92), w("החודששיים", 42), w("4,800", 95), w("ש״ח", 90), w("Wi-Fi", 95, true), w("password:", 96), w("Sunrise2024\u200F", 92))),
+        )
+        // and of leaves and cloth with no text at all
+        assertEquals("", OcrText.clean(listOf(w("ו", 9, true), w("שש", 50), w("a", 23), w("op", 52), w("2", 80, true), w("%", 81), w("|", 96, true), w("|", 95), w("==", 64))))
+        assertEquals("", OcrText.clean(emptyList()))
+    }
+
     @Test fun lockedNoteByTitleOnly() {
         assertNull(Search.find("רופא", "סודי", null))
         assertEquals(null, Search.find("סוד", "סודי", null)!!.line)

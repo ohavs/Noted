@@ -77,7 +77,14 @@ android {
         compose = true
         buildConfig = true
     }
-    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    packaging {
+        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        // reading text in pictures: 64-bit ARM only (every phone of recent years); elsewhere the app runs without it
+        // (-PocrAbi=x86_64: the emulator in ocr-probe.yml)
+        (listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64") - (findProperty("ocrAbi") as String? ?: "arm64-v8a")).forEach { abi ->
+            listOf("tesseract", "leptonica", "jpeg", "pngx").forEach { jniLibs.excludes += "lib/$abi/lib$it.so" }
+        }
+    }
 }
 
 dependencies {
@@ -111,6 +118,7 @@ dependencies {
     implementation(libs.credentials.play)
     implementation(libs.googleid)
     implementation(libs.glance.appwidget)
+    implementation(libs.tesseract)
     implementation(libs.play.wearable)
     testImplementation(libs.junit)
     // the real org.json for JVM tests (android.jar only has stubs)

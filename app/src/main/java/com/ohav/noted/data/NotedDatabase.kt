@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [NoteEntity::class, CategoryEntity::class, ReminderEntity::class, PlaceEntity::class, PlaceReminderEntity::class, ShadowEntity::class, MediaSyncEntity::class, TemplateEntity::class, NoteVersionEntity::class], version = 14, exportSchema = false)
+@Database(entities = [NoteEntity::class, CategoryEntity::class, ReminderEntity::class, PlaceEntity::class, PlaceReminderEntity::class, ShadowEntity::class, MediaSyncEntity::class, TemplateEntity::class, NoteVersionEntity::class, OcrEntity::class], version = 15, exportSchema = false)
 abstract class NotedDatabase : RoomDatabase() {
     abstract fun notes(): NoteDao
     abstract fun reminders(): ReminderDao
@@ -15,6 +15,7 @@ abstract class NotedDatabase : RoomDatabase() {
     abstract fun sync(): SyncDao
     abstract fun templates(): TemplateDao
     abstract fun versions(): VersionDao
+    abstract fun ocr(): OcrDao
 
     companion object {
         /** v2: categories get an icon; the seeded ones keep the icons they always showed. */
@@ -96,7 +97,16 @@ abstract class NotedDatabase : RoomDatabase() {
             }
         }
 
-        /** v13: earlier versions of notes. */
+        /** v15: the text read out of pictures and PDFs. */
+        private val M14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `ocr` (`name` TEXT NOT NULL, `text` TEXT NOT NULL, `done` INTEGER NOT NULL, " +
+                        "`tries` INTEGER NOT NULL, `synced` INTEGER NOT NULL, PRIMARY KEY(`name`))"
+                )
+            }
+        }
+
         /** v14: a pin that holds in one category only. */
         private val M13_14 = object : Migration(13, 14) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -104,6 +114,7 @@ abstract class NotedDatabase : RoomDatabase() {
             }
         }
 
+        /** v13: earlier versions of notes. */
         private val M12_13 = object : Migration(12, 13) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -136,6 +147,6 @@ abstract class NotedDatabase : RoomDatabase() {
         }
 
         fun create(context: Context): NotedDatabase =
-            Room.databaseBuilder(context, NotedDatabase::class.java, "noted.db").addMigrations(M1_2, M2_3, M3_4, M4_5, M5_6, M6_7, M7_8, M8_9, M9_10, M10_11, M11_12, M12_13, M13_14).build()
+            Room.databaseBuilder(context, NotedDatabase::class.java, "noted.db").addMigrations(M1_2, M2_3, M3_4, M4_5, M5_6, M6_7, M7_8, M8_9, M9_10, M10_11, M11_12, M12_13, M13_14, M14_15).build()
     }
 }
