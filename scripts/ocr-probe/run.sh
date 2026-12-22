@@ -41,13 +41,12 @@ P
   shot "no-$1"; return 1
 }
 
-share() { # file, mime
-  adb push "$1" "/sdcard/Download/$1" >/dev/null
-  adb shell content insert --uri content://media/external/file --bind _data:s:/storage/emulated/0/Download/$1 --bind mime_type:s:$2 >/dev/null 2>&1
-  ID=$(adb shell "content query --uri content://media/external/file --projection _id --where \"_data LIKE '%/Download/$1'\"" | sed -n 's/.*_id=\([0-9]*\).*/\1/p' | head -1)
-  echo "$1 -> id $ID"
-  adb shell am start -W -a android.intent.action.SEND -t "$2" --grant-read-uri-permission --eu android.intent.extra.STREAM "content://media/external/file/$ID" -n $PKG/.inbox.ShareInActivity
-  sleep 4; adb exec-out screencap -p > "$OUT/share-$1.png"
+share() { # file, mime. From the app's own folder: `am` can't hand over a read grant the way a sharing app does
+  D=/data/data/$PKG/files/probe
+  adb push "$1" "/data/local/tmp/$1" >/dev/null
+  adb shell "mkdir -p $D && cp /data/local/tmp/$1 $D/ && chown -R \$(stat -c %u:%g /data/data/$PKG) $D && restorecon -R $D && ls -l $D"
+  adb shell am start -W -a android.intent.action.SEND -t "$2" --eu android.intent.extra.STREAM "file://$D/$1" -n $PKG/.inbox.ShareInActivity
+  sleep 4; shot "share-$1"
   tap "פתק חדש"; sleep 5
 }
 
