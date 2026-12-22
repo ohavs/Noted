@@ -184,7 +184,7 @@ class WearLink(private val app: NotedApp) {
     /** A dictated note: a short phrase is the title, anything longer the first line. */
     suspend fun newNote(text: String): String? {
         val t = text.trim().ifEmpty { return null }
-        val cat = app.notes.categoriesFirst() ?: return null
+        val cat = app.notes.categoriesDefault() ?: return null
         val short = t.length <= 40 && t.split(' ').size <= 6 && '\n' !in t
         val n = app.notes.create(
             cat, randomColor(),
@@ -213,7 +213,7 @@ class WearLink(private val app: NotedApp) {
             app.notes.save(n.id, n.title, stored + v)
             n.id
         } else {
-            val cat = app.notes.categoriesFirst() ?: return
+            val cat = app.notes.categoriesDefault() ?: return
             app.notes.create(cat, randomColor(), title = "הקלטה מהשעון", blocks = listOf(v, Block(id(), BlockType.P, ""))).id
         }
         // nothing listened on the watch: the words are worked out here, then written under the recording

@@ -375,6 +375,12 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
                 dao.putShadow(ShadowEntity("n:${d.id}", r.encode()))
             }
             noteShadows[d.id] = r
+            // the dot on the shared tab: not for what the first sync brings, nor for the note on screen
+            if (!r.gone && prefs.getBoolean("primed:$uid", false) && !(Push.foreground && Push.viewing == d.id)) {
+                val news = if (base == null || base.gone) r.owner != uid && !r.personal && !News.isHushed(r.folder)
+                else News.byOthers(uid, d.getString("by"), r.by, base.title, base.blocks, r.title, r.blocks)
+                if (news) News.mark(d.id)
+            }
         }
     }
 

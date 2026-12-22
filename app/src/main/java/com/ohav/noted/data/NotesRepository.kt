@@ -14,6 +14,9 @@ class NotesRepository(private val db: NotedDatabase) {
     val trashed: Flow<List<NoteEntity>> = dao.observeTrashed()
     val archived: Flow<List<NoteEntity>> = dao.observeArchived()
 
+    /** One note as it changes, archived or not; null once it's in the bin or gone. */
+    fun one(id: String): Flow<NoteEntity?> = dao.observeOne(id)
+
     suspend fun trashedBefore(before: Long): List<String> = dao.trashedBefore(before)
 
     /** Every media file the notes other than [except] still point at. */
@@ -46,15 +49,10 @@ class NotesRepository(private val db: NotedDatabase) {
 
     suspend fun get(id: String): NoteEntity? = dao.get(id)
 
-    /** The first top-level category (where a note made outside the home stack lands). */
     suspend fun categoriesNow(): List<CategoryEntity> = dao.categories()
 
-    suspend fun categoriesFirst(): String? = CatTree(dao.categories()).tops.let { t -> t.firstOrNull { !it.foreign } ?: t.firstOrNull() }?.id
-
-    /** Where a note with no category asked for lands (the widget's + on "all notes"): my "בית", else my first. */
-    suspend fun categoriesDefault(): String? = CatTree(dao.categories()).tops.filter { !it.foreign }.let { t ->
-        t.firstOrNull { it.name.trim() == "בית" } ?: t.firstOrNull { it.id == "home" }
-    }?.id ?: categoriesFirst()
+    /** Where a note with no category asked for lands (see [CatTree.home]). */
+    suspend fun categoriesDefault(): String? = CatTree(dao.categories()).home?.id
 
     /** Editor autosave: title + blocks in one write. */
     suspend fun save(id: String, title: String, blocks: List<Block>) = db.withTransaction {

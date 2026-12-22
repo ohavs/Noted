@@ -101,6 +101,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ohav.noted.NotedApp
 import com.ohav.noted.data.Blocks
 import com.ohav.noted.data.NoteEntity
+import com.ohav.noted.data.Search
 import com.ohav.noted.design.Btn
 import com.ohav.noted.design.IconButton
 import com.ohav.noted.design.Motion
@@ -173,13 +174,24 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
     val lift = remember { LiftState() }
     var selecting by rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<String>()) }
-    val baseVisible = remember(notes, shownCat, searching, query, tree, privacy.flags) {
-        when {
-            searching -> query.trim().let { q ->
-                if (q.isEmpty()) emptyList()
+    // a search looks everywhere: shared notes with no category here, and the archive (listed last)
+    val archived by app.notes.archived.collectAsStateWithLifecycle(initialValue = emptyList())
+    val pool = remember(notesOrNull, notes, archived, searching) { if (searching) notesOrNull.orEmpty() + archived else notes }
+    val linesOf = remember { HashMap<String, Pair<String, List<Search.Line>>>() }
+    val hits: Map<String, Search.Hit> = remember(pool, searching, query, privacy.flags) {
+        val q = query.trim()
+        if (!searching || q.isEmpty()) emptyMap() else buildMap {
+            pool.forEach { n ->
                 // a locked note is found by its title only
-                else notes.filter { n -> n.title.contains(q, true) || !privacy.locked(n.id) && Blocks.parse(n.blocks).any { it.text.contains(q, true) } }
+                val body = if (privacy.locked(n.id)) null else linesOf[n.id]?.takeIf { it.first == n.blocks }?.second
+                    ?: Search.lines(Blocks.parse(n.blocks)).also { linesOf[n.id] = n.blocks to it }
+                Search.find(q, n.title, body)?.let { put(n.id, it) }
             }
+        }
+    }
+    val baseVisible = remember(notes, pool, hits, shownCat, searching, tree) {
+        when {
+            searching -> pool.filter { it.id in hits }
             // shared notes (and a shared folder's) live in the shared tab and their own category, not in "all notes"
             shownCat == "all" -> notes.filterNot { it.inShared(tree) }
             // a pin made inside this category floats up here only (stable: order kept within each group)
@@ -199,8 +211,8 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
     }
     // parse only what changed: an autosave of one note must not re-parse (and recompose) the rest
     val parsed = remember { HashMap<String, Pair<String, List<com.ohav.noted.data.Block>>>() }
-    val blocksOf = remember(notes) {
-        notes.associate { n ->
+    val blocksOf = remember(pool) {
+        pool.associate { n ->
             val hit = parsed[n.id]
             n.id to if (hit != null && hit.first == n.blocks) hit.second
             else Blocks.parse(n.blocks).also { parsed[n.id] = n.blocks to it }
@@ -208,7 +220,8 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
     }
     if (expanded != null && visible.none { it.id == expanded }) expanded = null
     // a lone (unlocked) note has nothing to fold behind: show it open, in full
-    val shown = expanded ?: visible.singleOrNull()?.id?.takeIf { !privacy.locked(it) }
+    // (a lone search result stays folded: that's where the matching line shows)
+    val shown = expanded ?: visible.singleOrNull()?.id?.takeIf { !searching && !privacy.locked(it) }
     // what an open card leaves free under it: the nav's height, or — when the nav stepped aside
     // for it — just the system bar and a little air
     val openRoom = if (expanded != null) 26.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 120.dp
@@ -621,8 +634,8 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
             return
         }
         scope.launch {
-            // "all notes": the first category of my own (not a folder someone shared with me)
-            val n = newNote(app, if (cat == "all") (tree.tops.firstOrNull { !it.foreign } ?: tree.tops.firstOrNull())?.id ?: "home" else cat, notes.size)
+            // "all notes": the same default as everywhere else ([CatTree.home])
+            val n = newNote(app, if (cat == "all") tree.home?.id ?: "home" else cat, notes.size)
             focusNew = n.id
             haptics.confirm()
             chrome.editor.open(n, fabRect, fresh = true, askCat = cat == "all")
@@ -638,7 +651,7 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
             toasts.show("ב״${here.name}״ יש לך הרשאת צפייה בלבד", Ph.Eye)
             return
         }
-        val target = own ?: if (cat == "all") (tree.tops.firstOrNull { !it.foreign } ?: tree.tops.firstOrNull())?.id ?: "home" else cat
+        val target = own ?: if (cat == "all") tree.home?.id ?: "home" else cat
         scope.launch {
             val n = app.notes.create(target, t.color, title = t.title, blocks = com.ohav.noted.data.Templates.rowsFor(t))
             if (shownCat != "all" && target !in tree.family(shownCat)) cat = "all"
@@ -703,7 +716,9 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
                 if (!searching) {
                     val counts = remember(notes, tree) {
                         val direct = notes.groupingBy { it.categoryId }.eachCount()
-                        direct + tree.children.mapValues { (top, kids) -> (direct[top] ?: 0) + kids.sumOf { direct[it.id] ?: 0 } } + ("all" to notes.size)
+                        direct + tree.children.mapValues { (top, kids) -> (direct[top] ?: 0) + kids.sumOf { direct[it.id] ?: 0 } } +
+                            // what "all notes" shows: the shared ones are in their own tab
+                            ("all" to notes.count { !it.inShared(tree) })
                     }
                     CategoryTrack(
                         cats, catIndex, { counts[it] ?: 0 },
@@ -767,6 +782,7 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
                         blocks = blocksOf[n.id].orEmpty(),
                         expanded = n.id == shown,
                         pinView = pinView,
+                        hit = hits[n.id],
                         onFullHeight = { h -> if (stack.fullHeights[n.id] != h) stack.fullHeights[n.id] = h },
                         onClick = {
                             when {
@@ -809,7 +825,7 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
                 if (notesOrNull != null && visible.isEmpty() && stack.exit.value == 0f) {
                     val q = query.trim()
                     when {
-                        searching && q.isEmpty() -> EmptyState(EmptyArt.Search, "מה מחפשים?", "חיפוש בכותרות ובתוכן של כל הפתקים.")
+                        searching && q.isEmpty() -> EmptyState(EmptyArt.Search, "מה מחפשים?", "בכותרות, בשורות, בתמלולי הקלטות, בקישורים ובמקומות — גם בארכיון.")
                         searching -> EmptyState(EmptyArt.Search, "לא מצאנו", "אין פתק שמכיל את המילים האלה. אולי בכתיב אחר?")
                         else -> EmptyState(
                             EmptyArt.Stack, "ריק כאן, בינתיים",

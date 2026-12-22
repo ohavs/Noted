@@ -224,7 +224,6 @@ fun NotedRoot(app: NotedApp, openNote: MutableState<String?>, invite: MutableSta
 @Composable
 private fun MainScreen(app: NotedApp, toasts: ToastState, openNote: MutableState<String?>, invite: MutableState<String?>, onSettings: () -> Unit, onCategories: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
-    var sharedSeen by rememberSaveable { mutableStateOf(false) }
     val chrome = remember { Chrome() }
     val lock = com.ohav.noted.ui.lock.LocalLock.current
     // a locked note opens only after the code / a fingerprint, and locks again once the editor lets go
@@ -273,7 +272,6 @@ private fun MainScreen(app: NotedApp, toasts: ToastState, openNote: MutableState
                 if (want == com.ohav.noted.data.SHARED_VIEW) {
                     // the widget on "משותף": a new shared note, living in the shared tab until it's placed
                     tab = Tab.Shared
-                    sharedSeen = true
                     val n = app.notes.create("", com.ohav.noted.design.NoteColor.entries[((System.currentTimeMillis() / 1000) % 8).toInt()])
                     freeEditor()
                     chrome.editor.open(n, midRect(), fresh = true, start = mode)
@@ -305,13 +303,15 @@ private fun MainScreen(app: NotedApp, toasts: ToastState, openNote: MutableState
         invite.value = null
         openJoinSheet(app, overlays, toasts, token, onFolder = { id -> tab = Tab.Home; chrome.showCat = id }) { n ->
             tab = Tab.Shared
-            sharedSeen = true
             chrome.editor.open(n, midRect())
         }
         }
     }
     val notes by app.notes.notes.collectAsStateWithLifecycle(initialValue = emptyList())
     val categories by app.notes.categories.collectAsStateWithLifecycle(initialValue = emptyList())
+    // someone changed a shared note, or shared one with me, since I last looked
+    val news by com.ohav.noted.sync.News.ids.collectAsStateWithLifecycle()
+    val hasNews = remember(news, notes) { news.isNotEmpty() && notes.any { it.id in news } }
 
     Box(Modifier.fillMaxSize()) {
         AnimatedContent(
@@ -343,7 +343,7 @@ private fun MainScreen(app: NotedApp, toasts: ToastState, openNote: MutableState
         BottomNav(
             tab = tab,
             away = chrome.navAway || chrome.navHidden || chrome.cardOpen && tab == Tab.Home,
-            badge = if (sharedSeen) null else Tab.Shared,
+            badge = if (tab != Tab.Shared && hasNews) Tab.Shared else null,
             modifier = Modifier.align(Alignment.BottomCenter),
         ) { picked ->
             if (picked == tab) {
@@ -351,7 +351,6 @@ private fun MainScreen(app: NotedApp, toasts: ToastState, openNote: MutableState
             } else {
                 tab = picked
                 chrome.navAway = false
-                if (picked == Tab.Shared) sharedSeen = true
             }
         }
         EditorHost(app, chrome.editor, toasts)

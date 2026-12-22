@@ -32,6 +32,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.ohav.noted.NotedApp
 import com.ohav.noted.data.BlockType
@@ -68,6 +70,9 @@ fun SharedScreen(
     val t = Noted.type
     val scope = rememberCoroutineScope()
     val overlays = LocalOverlays.current
+    // what others changed since the last visit keeps its dot until this tab is left (or the note opened)
+    val news by com.ohav.noted.sync.News.ids.collectAsState()
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { com.ohav.noted.sync.News.clear() } }
     val user by app.account.user.collectAsState()
     // notes in a shared folder are found through the folder
     val withMe = remember(notes) { notes.filter { it.shareInfo.let { s -> s.withMe && s.folder.isEmpty() } } }
@@ -105,15 +110,18 @@ fun SharedScreen(
             else -> {
                 if (folders.isNotEmpty()) {
                     Label("תיקיות")
-                    folders.forEach { k -> FolderRow(k, notes.count { it.categoryId == k.id || cats.any { s -> s.parent == k.id && s.id == it.categoryId } }, u.uid) { onFolder(k.id) } }
+                    folders.forEach { k ->
+                        val inside = notes.filter { it.categoryId == k.id || cats.any { s -> s.parent == k.id && s.id == it.categoryId } }
+                        FolderRow(k, inside.size, u.uid, fresh = inside.any { it.id in news }) { onFolder(k.id) }
+                    }
                 }
                 if (withMe.isNotEmpty()) {
                     Label("שיתפו איתי")
-                    withMe.forEach { n -> SharedRow(n, u.uid, onOpen) }
+                    withMe.forEach { n -> SharedRow(n, u.uid, n.id in news, onOpen) }
                 }
                 if (mine.isNotEmpty()) {
                     Label("שיתפתי")
-                    mine.forEach { n -> SharedRow(n, u.uid, onOpen) }
+                    mine.forEach { n -> SharedRow(n, u.uid, n.id in news, onOpen) }
                 }
                 Row(
                     Modifier.padding(start = 16.dp, top = 8.dp).press(scale = .95f) { newShared() }.padding(vertical = 10.dp, horizontal = 4.dp),
@@ -134,8 +142,14 @@ private fun Label(text: String) {
     Text(text, style = Noted.type.section, color = Noted.colors.ink3, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 10.dp))
 }
 
+/** Someone else changed this since I last looked. */
 @Composable
-private fun SharedRow(n: NoteEntity, me: String, onOpen: (NoteEntity, Rect?, Boolean) -> Unit) {
+private fun NewsDot(color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+    Box(modifier.size(9.dp).clip(androidx.compose.foundation.shape.CircleShape).background(color).semantics { contentDescription = "יש חדש" })
+}
+
+@Composable
+private fun SharedRow(n: NoteEntity, me: String, fresh: Boolean, onOpen: (NoteEntity, Rect?, Boolean) -> Unit) {
     val c = Noted.colors
     val t = Noted.type
     val haptics = Noted.haptics
@@ -159,6 +173,7 @@ private fun SharedRow(n: NoteEntity, me: String, onOpen: (NoteEntity, Rect?, Boo
             .padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 16.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
+            if (fresh) NewsDot(c.noteInk, Modifier.padding(top = 10.dp, end = 10.dp))
             Column(Modifier.weight(1f)) {
                 val pv = com.ohav.noted.ui.lock.LocalPrivacy.current
                 Text(
@@ -194,7 +209,7 @@ private fun SharedRow(n: NoteEntity, me: String, onOpen: (NoteEntity, Rect?, Boo
 }
 
 @Composable
-private fun FolderRow(k: CategoryEntity, count: Int, me: String, onClick: () -> Unit) {
+private fun FolderRow(k: CategoryEntity, count: Int, me: String, fresh: Boolean, onClick: () -> Unit) {
     val c = Noted.colors
     val t = Noted.type
     val haptics = Noted.haptics
@@ -213,6 +228,7 @@ private fun FolderRow(k: CategoryEntity, count: Int, me: String, onClick: () -> 
             Icon(CatIcons.of(k.icon), null, Modifier.size(24.dp), tint = c.accent)
         }
         Spacer(Modifier.width(14.dp))
+        if (fresh) NewsDot(c.accent, Modifier.padding(end = 10.dp))
         Column(Modifier.weight(1f)) {
             Text(k.name, style = t.noteTitle, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val whose = if (share.withMe) share.ownerMember?.first?.let { "של $it" } ?: "משותפת איתי" else "שיתפתי"

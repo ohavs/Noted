@@ -168,6 +168,7 @@ private fun JoinBody(app: NotedApp, overlays: Overlays, toasts: ToastState, toke
                             .press(scale = .97f) {
                                 if (busy) return@press
                                 busy = true
+                                if (inv.isFolder) com.ohav.noted.sync.News.hush(inv.folder)
                                 scope.launch {
                                     when (val r = app.sharing.join(inv)) {
                                         is Sharing.Result.Ok -> if (inv.isFolder) {

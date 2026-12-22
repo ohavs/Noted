@@ -32,6 +32,14 @@ class CatTree(all: List<CategoryEntity>) {
     /** Every category inside a shared folder (mine shared out, or someone else's). */
     val sharedIds: Set<String> = tops.filter { it.share.isNotEmpty() }.flatMapTo(HashSet()) { family(it.id) }
 
+    /**
+     * Where a new note goes when no category was asked for — one rule for +, the widget, the watch and
+     * "share to noted": my "בית", else my first category (never a folder someone shared with me).
+     */
+    val home: CategoryEntity? = tops.filter { !it.foreign }.let { mine ->
+        mine.firstOrNull { it.name.trim() == "בית" } ?: mine.firstOrNull { it.id == "home" } ?: mine.firstOrNull()
+    } ?: tops.firstOrNull()
+
     companion object {
         /**
          * Where a row dragged in the categories list lands. [order] = visual order after the drag

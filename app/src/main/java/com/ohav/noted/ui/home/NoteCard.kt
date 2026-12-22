@@ -81,7 +81,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -97,6 +100,7 @@ import com.ohav.noted.ui.reminders.chip
 import com.ohav.noted.ui.editor.Rich
 import com.ohav.noted.data.BlockType
 import com.ohav.noted.data.NoteEntity
+import com.ohav.noted.data.Search
 import com.ohav.noted.design.Motion
 import com.ohav.noted.design.NoteColor
 import com.ohav.noted.design.Noted
@@ -177,6 +181,8 @@ fun NoteCard(
     pull: CardPull? = null,
     /** The stack's view: a pin made in a category shows only there ([NoteEntity.pinnedIn]). */
     pinView: String? = null,
+    /** While searching: what matched in this note — lit up, and its line shown in place of the snippet. */
+    hit: Search.Hit? = null,
 ) {
     val c = Noted.colors
     val t = Noted.type
@@ -232,7 +238,7 @@ fun NoteCard(
         ) {
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text(
-                    n.title.ifBlank { "ללא כותרת" }, style = t.cardTitle, color = c.noteInk,
+                    AnnotatedString(n.title.ifBlank { "ללא כותרת" }).lit(hit?.q, c.noteInk), style = t.cardTitle, color = c.noteInk,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     // blurred title: clears as the card unfolds (a locked card never does)
                     modifier = Modifier.weight(1f).then(
@@ -264,9 +270,9 @@ fun NoteCard(
                     ),
             ) {
                 if (locked) LockedLine()
-                else if (showSummary) Summary(n, blocks, Modifier.graphicsLayer { alpha = 1f - open.value })
+                else if (showSummary) Summary(n, blocks, hit, Modifier.graphicsLayer { alpha = 1f - open.value })
                 if (!locked && (expanded || showFull)) {
-                    FullContent(n, blocks, onToggleCheck, onDeleteLine, onOpenEditor, pull, Modifier.graphicsLayer { alpha = open.value })
+                    FullContent(n, blocks, hit?.q, onToggleCheck, onDeleteLine, onOpenEditor, pull, Modifier.graphicsLayer { alpha = open.value })
                 }
             }
         }
@@ -319,16 +325,27 @@ private fun LockedLine() {
 }
 
 @Composable
-private fun Summary(n: NoteEntity, blocks: List<Block>, modifier: Modifier) {
+private fun Summary(n: NoteEntity, blocks: List<Block>, hit: Search.Hit?, modifier: Modifier) {
     val c = Noted.colors
     val t = Noted.type
     Column(modifier.fillMaxWidth()) {
-        Text(snippetOf(blocks).ifBlank { " " }, style = t.snippet, color = c.noteInk2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val line = hit?.line
+        if (hit == null || line == null) Text(snippetOf(blocks).ifBlank { " " }, style = t.snippet, color = c.noteInk2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            when (line.type) {
+                BlockType.Voice -> Icon(Ph.Waveform, "מתוך הקלטה", Modifier.size(17.dp), tint = c.noteInk2)
+                BlockType.Link -> Icon(Ph.Link, "מתוך קישור", Modifier.size(17.dp), tint = c.noteInk2)
+                BlockType.Place -> Icon(Ph.MapPin, "מתוך מקום", Modifier.size(17.dp), tint = c.noteInk2)
+                else -> Unit
+            }
+            Text(AnnotatedString(Search.excerpt(line.text, hit.q)).lit(hit.q, c.noteInk), style = t.snippet, color = c.noteInk2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         Row(
             Modifier.padding(top = 8.dp).heightIn(min = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (n.archived) MetaItem(Ph.Archive, "בארכיון")
             LocalReminders.current[n.id]?.let { MetaItem(if (it.repeat.repeats) Ph.Repeat else Ph.Bell, it.chip()) }
             LocalPlaceChips.current[n.id]?.let { MetaItem(if (it.leave) Ph.SignOut else Ph.MapPin, it.text) }
         }
@@ -345,11 +362,11 @@ private fun MetaItem(icon: ImageVector, text: String?) {
 }
 
 @Composable
-private fun FullContent(n: NoteEntity, blocks: List<Block>, onToggleCheck: (String) -> Unit, onDeleteLine: (String) -> Unit, onOpenEditor: () -> Unit, pull: CardPull?, modifier: Modifier) {
+private fun FullContent(n: NoteEntity, blocks: List<Block>, q: String?, onToggleCheck: (String) -> Unit, onDeleteLine: (String) -> Unit, onOpenEditor: () -> Unit, pull: CardPull?, modifier: Modifier) {
     val c = Noted.colors
     val t = Noted.type
     // rich text is built once per block content, not on every pass
-    val rich = remember(blocks, c.isDark) { blocks.associate { it.id to Rich.annotate(it.text, it.spans, c.isDark, links = true) } }
+    val rich = remember(blocks, c.isDark, q) { blocks.associate { it.id to Rich.annotate(it.text, it.spans, c.isDark, links = true).lit(q, c.noteInk) } }
     val reminders = LocalReminders.current
     val placeChips = LocalPlaceChips.current
     // a ticked row sinks to the bottom of its list (rows glide to their new places), stays struck
@@ -393,6 +410,7 @@ private fun FullContent(n: NoteEntity, blocks: List<Block>, onToggleCheck: (Stri
                 BlockType.Num -> ListRow("${nums[b.id]}.", ann, b.indent)
                 BlockType.Check -> CheckRow(
                     b.text, b.done, c.note(NoteColor.of(n.color)),
+                    lit = if (q == null) null else AnnotatedString(b.text).lit(q, c.noteInk),
                     remind = reminders[ReminderEntity.idFor(n.id, b.id)]?.let { fmtRel(it.occAt) },
                     place = placeChips[ReminderEntity.idFor(n.id, b.id)],
                     pics = if (b.extra.isEmpty()) emptyList() else com.ohav.noted.data.MediaExtra.pics(b.extra),
@@ -421,6 +439,17 @@ private fun FullContent(n: NoteEntity, blocks: List<Block>, onToggleCheck: (Stri
         LocalReminders.current[n.id]?.let { r -> CardChip(if (r.repeat.repeats) Ph.Repeat else Ph.BellRinging, r.chip(), paper) }
         placeChips[n.id]?.let { pc -> CardChip(if (pc.leave) Ph.SignOut else Ph.MapPin, pc.text + if (pc.always) " · בכל פעם" else "", paper) }
         ExpandHint(onOpenEditor, pull)
+    }
+}
+
+/** The searched words on a soft patch of the note's ink. */
+private fun AnnotatedString.lit(q: String?, ink: Color): AnnotatedString {
+    val at = if (q.isNullOrEmpty()) emptyList() else Search.ranges(text, q)
+    if (at.isEmpty()) return this
+    val base = this
+    return buildAnnotatedString {
+        append(base)
+        at.forEach { (a, b) -> addStyle(SpanStyle(color = ink, background = ink.copy(alpha = .18f)), a, b) }
     }
 }
 
@@ -600,7 +629,7 @@ fun DoneDelete(shown: Boolean, modifier: Modifier = Modifier, onDelete: () -> Un
 /** Checklist row: squircle box fills and draws its tick, text greys out under a growing strike. */
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-fun CheckRow(text: String, done: Boolean, tick: Color, remind: String? = null, place: PlaceChip? = null, pics: List<com.ohav.noted.data.Pic> = emptyList(), qty: String = "", onLongPress: (() -> Unit)? = null, onDelete: (() -> Unit)? = null, onToggle: () -> Unit) {
+fun CheckRow(text: String, done: Boolean, tick: Color, lit: AnnotatedString? = null, remind: String? = null, place: PlaceChip? = null, pics: List<com.ohav.noted.data.Pic> = emptyList(), qty: String = "", onLongPress: (() -> Unit)? = null, onDelete: (() -> Unit)? = null, onToggle: () -> Unit) {
     val c = Noted.colors
     val t = Noted.type
     val haptics = Noted.haptics
@@ -626,7 +655,7 @@ fun CheckRow(text: String, done: Boolean, tick: Color, remind: String? = null, p
     ) {
         TickBox(p, tick, Modifier.padding(top = 1.dp).size(26.dp).graphicsLayer { scaleX = breathe.value; scaleY = breathe.value })
         Text(
-            text, style = t.note, color = lerp(c.noteInk, c.noteInk2, p),
+            lit ?: AnnotatedString(text), style = t.note, color = lerp(c.noteInk, c.noteInk2, p),
             onTextLayout = { layout = it },
             modifier = Modifier.weight(1f).drawWithContent {
                 drawContent()

@@ -12,6 +12,9 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE trashedAt IS NULL AND archived = 0 ORDER BY pinned DESC, position ASC")
     fun observeActive(): Flow<List<NoteEntity>>
 
+    @Query("SELECT * FROM notes WHERE id = :id AND trashedAt IS NULL")
+    fun observeOne(id: String): Flow<NoteEntity?>
+
     /** Every note, trashed and archived too (sync). */
     @Query("SELECT * FROM notes")
     fun observeAll(): Flow<List<NoteEntity>>

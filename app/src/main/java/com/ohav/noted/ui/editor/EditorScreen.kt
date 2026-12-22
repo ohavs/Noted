@@ -166,7 +166,6 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlin.math.min
 
 /**
@@ -285,7 +284,7 @@ fun EditorHost(app: NotedApp, nav: EditorNav, toasts: ToastState) {
     val state = remember(n.id) { EditorState(n.id, n.title, Blocks.parse(n.blocks)) }
     // only this note's row: other notes saving never recompose the editor
     val live by remember(n.id) {
-        app.notes.notes.map { l -> l.firstOrNull { it.id == n.id } }.distinctUntilChanged()
+        app.notes.one(n.id).distinctUntilChanged()
     }.collectAsState(initial = n)
     val color = NoteColor.of(live?.color ?: n.color)
     val bg = animateColorAsState(c.note(color), Motion.glide(), label = "edBg")
@@ -299,7 +298,8 @@ fun EditorHost(app: NotedApp, nav: EditorNav, toasts: ToastState) {
     androidx.compose.runtime.DisposableEffect(n.id) {
         com.ohav.noted.sync.Push.viewing = n.id
         if (app.account.available) com.ohav.noted.sync.Push.clear(ctx, n.id)
-        onDispose { if (com.ohav.noted.sync.Push.viewing == n.id) com.ohav.noted.sync.Push.viewing = null }
+        com.ohav.noted.sync.News.seen(n.id)
+        onDispose { com.ohav.noted.sync.News.seen(n.id); if (com.ohav.noted.sync.Push.viewing == n.id) com.ohav.noted.sync.Push.viewing = null }
     }
     // a locked note stays out of the recents thumbnail and screenshots while it's open
     androidx.compose.runtime.DisposableEffect(n.id) {

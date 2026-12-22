@@ -49,6 +49,7 @@ class NotedApp : Application() {
         places = Places(this, db)
         Notifier.ensureChannel(this)
         com.ohav.noted.reminders.Shade.load(this)
+        com.ohav.noted.sync.News.load(this)
         settings = SettingsRepository(this)
         updater = Updater(this)
         account = Account(this, scope)

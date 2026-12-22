@@ -17,6 +17,15 @@ class CatTreeTest {
         assertEquals(true, t.isTop("x"))
     }
 
+    @Test fun newNotesGoHomeElseToMyFirst() {
+        fun n(id: String, pos: Int, name: String, parent: String = "", share: String = "") = CategoryEntity(id, name, pos, parent = parent, share = share)
+        val theirs = Share(owner = "dana", role = Share.ROLE_EDITOR).encode()
+        assertEquals("h", CatTree(listOf(n("w", 0, "עבודה"), n("h", 1, "בית "))).home?.id)
+        // a subcategory by that name, or someone else's folder, isn't it
+        assertEquals("w", CatTree(listOf(n("f", 0, "בית", share = theirs), n("w", 1, "עבודה"), n("s", 2, "בית", parent = "w"))).home?.id)
+        assertEquals(null, CatTree(emptyList()).home?.id)
+    }
+
     @Test fun nestedTwoDeepCountsAsTop() {
         val t = CatTree(listOf(k("A", 0), k("a1", 1, "A"), k("z", 2, "a1")))
         assertEquals(listOf("A", "a1", "z"), t.flat.map { it.id })

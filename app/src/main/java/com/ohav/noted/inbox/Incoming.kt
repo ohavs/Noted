@@ -80,9 +80,9 @@ object Inbox {
     /** Drops pictures that were imported but never used (the share was cancelled). */
     fun forget(ctx: Context, pics: List<Pic>) = pics.forEach { runCatching { Media.file(ctx, it.f).delete() } }
 
-    /** A new note in my first category; returns its id. */
+    /** A new note in my default category; returns its id. */
     suspend fun intoNew(app: NotedApp, inc: Incoming, pics: List<Pic>): String? {
-        val cat = app.notes.categoriesFirst() ?: return null
+        val cat = app.notes.categoriesDefault() ?: return null
         val color = com.ohav.noted.design.NoteColor.entries[((System.currentTimeMillis() / 1000) % 8).toInt()]
         val n = app.notes.create(cat, color, title = inc.title, blocks = blocks(inc, pics))
         fillLinks(app, n.id)
