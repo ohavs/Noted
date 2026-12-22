@@ -1004,17 +1004,13 @@ internal class PullToDismiss(
 }
 
 @Composable
-private fun BarIcon(icon: ImageVector, desc: String, tint: Color, enabled: Boolean = true, on: Boolean = false, onClick: () -> Unit) {
-    val c = Noted.colors
+private fun BarIcon(icon: ImageVector, desc: String, tint: Color, enabled: Boolean = true, onClick: () -> Unit) {
     val a by animateFloatAsState(if (enabled) 1f else .3f, Motion.glide(), label = "barIcon")
-    val bg by animateColorAsState(if (on) c.accent else c.accent.copy(alpha = 0f), Motion.glide(), label = "barIconBg")
-    val fg by animateColorAsState(if (on) c.accentInk else tint, Motion.glide(), label = "barIconFg")
     Box(
         Modifier.size(46.dp).graphicsLayer { alpha = a }.clip(CircleShape).press(enabled = enabled, scale = .86f, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(38.dp).clip(CircleShape).background(bg))
-        Icon(icon, desc, Modifier.size(24.dp), tint = fg)
+        Icon(icon, desc, Modifier.size(24.dp), tint = tint)
     }
 }
 
