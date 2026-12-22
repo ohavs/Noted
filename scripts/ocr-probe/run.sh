@@ -8,6 +8,8 @@ PKG=com.ohav.noted
 adb root; sleep 3; adb wait-for-device
 adb install -r ../../app/build/outputs/apk/github/release/app-github-release.apk || exit 1
 adb logcat -c
+# a slow launcher's "isn't responding" would sit on top of everything
+adb shell settings put global hide_error_dialogs 1
 
 shot() { # a small jpeg of the screen, as base64 between markers
   adb exec-out screencap -p > $OUT/s.png
@@ -16,7 +18,7 @@ shot() { # a small jpeg of the screen, as base64 between markers
 }
 
 tap() { # taps the first thing on screen whose text is $1
-  for _ in $(seq 1 12); do
+  for _ in $(seq 1 ${TRIES:-12}); do
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
     adb exec-out cat /sdcard/ui.xml > $OUT/ui.xml
     B=$(python3 - "$1" $OUT/ui.xml <<'P'
@@ -55,7 +57,11 @@ for _ in $(seq 1 30); do
   N=$(adb logcat -d -s Ocr:I | grep -c ' chars'); [ "$N" -ge 2 ] && break; sleep 3
 done
 adb logcat -d -s Ocr AndroidRuntime:E DEBUG:F libc:F > $OUT/log.txt; cat $OUT/log.txt
-adb exec-out screencap -p > $OUT/last.png
+# the search, as a person would do it (for the eye; the check is below)
+adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 4; shot home
+TRIES=3 tap "דלג"; sleep 2; shot after-skip
+TRIES=2 tap "מתחילים" || TRIES=2 tap "יאללה"; sleep 3; shot begin
+if tap "חיפוש"; then sleep 2; adb shell input text Sunrise2024; sleep 4; shot search; fi
 adb shell am force-stop $PKG
 for f in noted.db noted.db-wal noted.db-shm; do adb exec-out cat /data/data/$PKG/databases/$f > $OUT/$f; done
 python3 - $OUT/noted.db <<'P'
