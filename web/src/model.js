@@ -9,6 +9,7 @@ import { ref as sref, getDownloadURL, uploadBytes } from 'firebase/storage';
 import { httpsCallable } from 'firebase/functions';
 import { fb } from './fb.js';
 import { sameSpans } from './rich.js';
+import { keepBefore, keepNow, dropVersions, forget } from './versions.js';
 import { toLocal, parseRule, next, fromLocal } from './repeat.js';
 
 export const S = {
@@ -108,6 +109,7 @@ export function wantOcr() {
 export function stop() {
   unsub.forEach((u) => u());
   unsub = [];
+  forget();
   S.notes.clear(); S.all.clear(); S.cats = []; S.reminders.clear(); S.places.clear(); S.placeRems.clear(); S.screens = []; S.ocr.clear(); ocrOn = false;
   S.ready = { notes: false, cats: false };
 }
@@ -148,7 +150,8 @@ export const pinnedIn = (n, view) => n.pinned || (!!n.pinCat && view === 'cat:' 
 export const pinFields = (n, view) => pinnedIn(n, view) ? { pinned: false, pinCat: '' }
   : view.startsWith('cat:') ? { pinCat: view.slice(4) } : { pinned: true, pinCat: '' };
 
-export async function setMeta(n, fields) {
+export async function setMeta(n, fields, { keep = true } = {}) {
+  if (keep && 'title' in fields && canEdit(n)) keepBefore(me(), n, { title: fields.title, blocks: n.blocks });
   const args = [];
   let content = false;
   for (const [k, v] of Object.entries(fields)) {
@@ -159,9 +162,14 @@ export async function setMeta(n, fields) {
   if (args.length) await updateDoc(doc(fb.db, 'notes', n.id), ...args);
 }
 
-/** Changed blocks (and removed ids) of one note, in one write. */
-export async function writeBlocks(n, changedBlocks, removedIds = []) {
+/** Changed blocks (and removed ids) of one note, in one write; [keep]: what it replaces may become an earlier version. */
+export async function writeBlocks(n, changedBlocks, removedIds = [], { keep = true } = {}) {
   if (!canEdit(n) || (!changedBlocks.length && !removedIds.length)) return;
+  if (keep) {
+    const set = new Map(changedBlocks.map((b) => [b.id, b])), had = new Set(n.blocks.map((b) => b.id));
+    const after = [...n.blocks.filter((b) => !removedIds.includes(b.id)).map((b) => set.get(b.id) || b), ...changedBlocks.filter((b) => !had.has(b.id))];
+    keepBefore(me(), n, { title: n.title, blocks: after.sort((a, b) => a.o - b.o || (a.id < b.id ? -1 : 1)) });
+  }
   const args = [];
   for (const b of changedBlocks) args.push(new FieldPath('blocks', b.id), blockMap(b));
   for (const id of removedIds) args.push(new FieldPath('blocks', id), deleteField());
@@ -197,7 +205,7 @@ export async function createNote({ title = '', blocks = null, color = null, cate
 const isFolder = () => false; // shared folders are set up from the phone app
 
 export async function deleteForever(n) {
-  if (n.mine) await deleteDoc(doc(fb.db, 'notes', n.id));
+  if (n.mine) { dropVersions(me(), n.id); await deleteDoc(doc(fb.db, 'notes', n.id)); }
   else await updateDoc(doc(fb.db, 'notes', n.id), new FieldPath('u', me(), 'trashedAt'), Date.now());
 }
 
@@ -269,7 +277,55 @@ export async function toggleCheck(n, blockId, to) {
   const moved = reorder(sunk);
   const me2 = sunk.find((b) => b.id === blockId);
   const set = new Map([[me2.id, me2], ...moved.map((b) => [b.id, b])]);
-  await writeBlocks(n, [...set.values()]);
+  await writeBlocks(n, [...set.values()], [], { keep: false }); // like the phone: a tick isn't a round of editing
+}
+
+// ------------------------------------------------------------------ earlier versions (history.js)
+
+/** [blocks] of a version with order keys that fit the note now: rows still here keep theirs where they can. */
+function arrange(blocks, now) {
+  const at = new Map(now.map((b) => [b.id, b.o]));
+  const here = blocks.filter((b) => at.has(b.id)).map((b) => ({ ...b, o: at.get(b.id) }));
+  reorder(here);
+  const key = new Map(here.map((b) => [b.id, b.o]));
+  const out = blocks.map((b) => ({ ...b, o: key.get(b.id) ?? null }));
+  for (let i = 0; i < out.length; i++) {
+    if (out[i].o != null) continue;
+    let j = i; while (j < out.length && out[j].o == null) j++;
+    const a = i ? out[i - 1].o : null, z = j < out.length ? out[j].o : null, cnt = j - i;
+    for (let t = 0; t < cnt; t++) out[i + t].o = a == null ? (z ?? cnt + 1) - (cnt - t) : z == null ? a + t + 1 : a + ((z - a) * (t + 1)) / (cnt + 1);
+    i = j - 1;
+  }
+  return out;
+}
+
+/** Title and rows of the note become exactly these. */
+async function putContent(id, title, blocks) {
+  const n = S.notes.get(id);
+  if (!n || !canEdit(n)) throw new Error('read only');
+  const have = new Map(n.blocks.map((b) => [b.id, b])), next = arrange(blocks, n.blocks), ids = new Set(next.map((b) => b.id));
+  await Promise.all([
+    writeBlocks(n, next.filter((b) => !have.has(b.id) || !sameBlock(have.get(b.id), b)), n.blocks.filter((b) => !ids.has(b.id)).map((b) => b.id), { keep: false }),
+    title !== n.title ? setMeta(n, { title }, { keep: false }) : null,
+  ]);
+}
+/** The whole version back (the note as it was is kept first). → { done, undo } */
+export function restoreVersion(id, v) {
+  const n = S.notes.get(id);
+  keepNow(me(), n);
+  return { done: putContent(id, v.title, v.blocks), undo: () => putContent(id, n.title, n.blocks) };
+}
+/** One row of a version back: its old content if it's still here, else under the row it used to follow. → { done, undo } */
+export function restoreRow(id, b, v) {
+  const n = S.notes.get(id);
+  const now = () => S.notes.get(id) || n;
+  const was = n.blocks.find((x) => x.id === b.id);
+  if (was) return { done: writeBlocks(n, [{ ...b, o: was.o }]), undo: () => writeBlocks(now(), [was], [], { keep: false }) };
+  const k = v.blocks.findIndex((x) => x.id === b.id), pos = (x) => n.blocks.findIndex((y) => y.id === x.id);
+  const before = v.blocks.slice(0, k).reverse().map(pos).find((i) => i >= 0);
+  const after = v.blocks.slice(k + 1).map(pos).find((i) => i >= 0);
+  const i = before != null ? before + 1 : after ?? n.blocks.length;
+  return { done: writeBlocks(n, [{ ...b, o: between(n.blocks[i - 1]?.o, n.blocks[i]?.o) }]), undo: () => writeBlocks(now(), [], [b.id], { keep: false }) };
 }
 
 // ------------------------------------------------------------------ categories

@@ -44,6 +44,7 @@ import com.ohav.noted.data.BlockType
 import com.ohav.noted.data.Blocks
 import com.ohav.noted.data.MediaExtra
 import com.ohav.noted.data.NoteVersionEntity
+import com.ohav.noted.data.VersionRules
 import com.ohav.noted.data.Why
 import com.ohav.noted.design.Btn
 import com.ohav.noted.design.Motion
@@ -139,7 +140,7 @@ internal fun openHistory(app: NotedApp, overlays: Overlays, toasts: ToastState, 
         val c = Noted.colors
         val t = Noted.type
         val list by app.notes.versions.observe(noteId).collectAsState(initial = null)
-        val vs = list ?: return@show
+        val vs = remember(list) { list?.let { VersionRules.tidy(it) } } ?: return@show
         shown = vs
         if (vs.isEmpty()) {
             HistoryEmpty()

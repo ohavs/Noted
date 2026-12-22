@@ -880,6 +880,13 @@ async function flush(e) {
   if (ed === e) status('saved');
 }
 
+/** Everything typed so far goes out and the caret leaves, so the note can be changed from outside the editor (history.js). */
+export function settleEditor() {
+  if (!ed) return;
+  if (ed.panel.contains(document.activeElement)) document.activeElement.blur();
+  flush(ed).catch(() => status('error'));
+}
+
 /** Another device changed the note: take in every line not being edited here. */
 function onRemote(what) {
   if (!ed || !ed.n || (what !== 'notes' && what !== 'reminders')) return;
@@ -894,7 +901,7 @@ function onRemote(what) {
   ed.n = n;
   ed.readOnly = !canEdit(n);
   if (what === 'reminders' || prevRole !== ed.readOnly) { const f = ed.focusId; build(); if (f) focusBlock(f, 0); return; }
-  ed.panel.style.background = `var(--n-${n.color.toLowerCase()})`; ed.panel.style.setProperty('--paper', `var(--n-${n.color.toLowerCase()})`); panel.style.setProperty('--paper', `var(--n-${n.color.toLowerCase()})`);
+  ed.panel.style.background = `var(--n-${n.color.toLowerCase()})`; ed.panel.style.setProperty('--paper', `var(--n-${n.color.toLowerCase()})`);
   if (!ed.titleDirty && document.activeElement !== $('.ed-title', ed.panel) && n.title !== ed.title) { ed.title = n.title; $('.ed-title', ed.panel).innerHTML = esc(clean(n.title)); }
   const remote = new Map(n.blocks.map((b) => [b.id, b]));
   let structure = false;
@@ -916,7 +923,8 @@ function onRemote(what) {
     }
     next.push(b);
   }
-  for (const [id, r] of remote) if (!next.some((b) => b.id === id)) { next.push({ ...r }); ed.saved.set(id, { ...r }); structure = true; }
+  const fresh = [];
+  for (const [id, r] of remote) if (!next.some((b) => b.id === id)) { next.push({ ...r }); ed.saved.set(id, { ...r }); structure = true; fresh.push(id); }
   if (structure) {
     next.sort((a, b) => a.o - b.o || (a.id < b.id ? -1 : 1));
     ed.blocks = next;
@@ -924,5 +932,6 @@ function onRemote(what) {
     const keep = new Map($$('.ed-row', box).map((el) => [el.dataset.id, el]));
     box.replaceChildren(...ed.blocks.map((b) => (b.id === ed.focusId && keep.get(b.id)) || (!touched.has(b.id) && keep.get(b.id)) || row(b)));
     renumber();
+    for (const id of fresh) { const el = box.querySelector(`.ed-row[data-id="${id}"]`); if (el) animate(el, [{ opacity: 0, transform: 'translateY(-6px)', backgroundColor: 'color-mix(in srgb, var(--accent) 22%, transparent)' }, { opacity: 1, transform: 'none', backgroundColor: 'transparent' }], 'glide', { duration: 900 }); }
   }
 }

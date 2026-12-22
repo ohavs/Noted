@@ -331,7 +331,7 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
 
     private val versions get() = (ctx.applicationContext as com.ohav.noted.NotedApp).notes.versions
 
-    /** Versions of [noteId] kept on my other devices (the history sheet asks when it opens). */
+    /** Versions of [noteId] kept on my other devices and on the site (when the history sheet opens, and before the note goes for good). */
     suspend fun fetchVersions(noteId: String) {
         val uid = account.user.value?.uid ?: return
         if (!account.available) return

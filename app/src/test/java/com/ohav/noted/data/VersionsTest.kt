@@ -59,4 +59,10 @@ class VersionsTest {
         )
         assertEquals(setOf("d2", "w2", "old"), VersionRules.thin(vs, now, zone))
     }
+
+    @Test fun theSameContentKeptHereAndOnTheSiteShowsOnce() {
+        fun v(id: String, at: Long, text: String) = NoteVersionEntity(id, "n", at, "t", Blocks.serialize(listOf(p("a", text))), Why.SESSION)
+        assertEquals(listOf("site", "z"), VersionRules.tidy(listOf(v("phone", 3, "x"), v("site", 2, "x"), v("z", 1, "y"))).map { it.id })
+        assertEquals(emptyList<NoteVersionEntity>(), VersionRules.tidy(emptyList()))
+    }
 }

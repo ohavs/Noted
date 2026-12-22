@@ -25,7 +25,7 @@ jobs:
         run: |
           if [ -z "$FIREBASE_TOKEN" ]; then echo "::warning::Secret FIREBASE_TOKEN is not set yet — skipping deploy"; echo "ok=false" >> "$GITHUB_OUTPUT"; else echo "ok=true" >> "$GITHUB_OUTPUT"; fi
       - name: Build
-        run: npm ci --prefix web --silent && npm run build --prefix web
+        run: npm ci --prefix web --silent && npm test --prefix web && npm run build --prefix web
       - name: Firebase web app
         # Hosting serves the web app's config at /__/firebase/init.json — it exists once the project has a Web app
         if: steps.tok.outputs.ok == 'true'

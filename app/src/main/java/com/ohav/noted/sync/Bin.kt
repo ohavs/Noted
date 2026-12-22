@@ -11,7 +11,10 @@ import com.ohav.noted.data.shareInfo
 import com.ohav.noted.places.Places
 import com.ohav.noted.reminders.Reminders
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The recycle bin's far end: deleting notes for good. A note goes with its reminders (time and
@@ -30,6 +33,8 @@ class Bin(
     suspend fun purge(ids: List<String>) {
         if (ids.isEmpty()) return
         val gone = ids.mapNotNull { notes.get(it) }
+        // versions the site kept that never came here: they (and their files) go with the note
+        withTimeoutOrNull(4_000) { coroutineScope { gone.forEach { launch { sync.fetchVersions(it.id) } } } }
         val keep = notes.filesInUse(except = ids.toSet()) + notes.versions.files(exceptNotes = ids.toSet())
         val uid = account.user.value?.uid
         val storage = if (account.available && uid != null) runCatching { FirebaseStorage.getInstance() }.getOrNull() else null

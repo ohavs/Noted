@@ -124,6 +124,15 @@ object VersionRules {
     }
 
     /**
+     * [list] newest first, without repeats: what the site wrote over is kept there and here, the same
+     * content twice in a row — it shows once, at the time it was first kept.
+     */
+    fun tidy(list: List<NoteVersionEntity>): List<NoteVersionEntity> {
+        val rows = list.map { Blocks.parse(it.blocks) }
+        return list.filterIndexed { i, v -> i == list.lastIndex || v.title != list[i + 1].title || rows[i] != rows[i + 1] }
+    }
+
+    /**
      * Which of one note's versions go: everything from the last 2 days (up to 20), then the newest
      * of each day up to 2 weeks, the newest of each week up to [KEEP_DAYS]; nothing older.
      */
