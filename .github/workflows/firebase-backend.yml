@@ -20,7 +20,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/setup-java@v4 # the emulators
+        with:
+          distribution: temurin
+          java-version: 21
       - run: npm i -g --silent firebase-tools@15
+      - name: Who can open media files (rules + index, on the emulators)
+        run: |
+          npm ci --prefix functions --silent
+          firebase emulators:exec --only firestore,storage --project demo-noted 'npm test --prefix functions'
       - name: Enable APIs
         run: |
           AT=$(node -e "require('$(npm root -g)/firebase-tools/lib/auth').getAccessToken(process.env.FIREBASE_TOKEN, []).then(t => console.log(t.access_token))")
@@ -53,21 +61,28 @@ jobs:
           fi
       - name: Firestore rules
         run: firebase deploy --only firestore --project noted-ce451 --non-interactive
-      - name: Storage rules
-        run: |
-          if ! firebase deploy --only storage --project noted-ce451 --non-interactive; then
-            echo "::warning::Storage not set up yet (needs Blaze + 'Get started' in the console) — media sync stays off."
-          fi
       - name: Places server key + kill-switch permissions
         run: bash scripts/places-guard.sh prep || echo "::warning::places prep incomplete"
       - name: Functions (sharing fan-out, notifications, Places, kill switch)
         run: |
-          npm ci --prefix functions --silent
           # the first deploy can race Eventarc/Cloud Build permissions that are still propagating
           for i in 1 2 3; do
             firebase deploy --only functions --project noted-ce451 --non-interactive --force && exit 0
             echo "retrying in 90s"; sleep 90
           done
+          exit 1
+      - name: Media index (who is on a note with each file)
+        run: node functions/media-admin.js index
+      - name: Storage rules
+        # after the index: without it nobody could open a file someone else uploaded
+        run: |
+          if firebase deploy --only storage --project noted-ce451 --non-interactive; then echo "STORAGE=on" >> "$GITHUB_ENV"
+          else echo "::warning::Storage rules not deployed (Storage off? the media cap may have turned it off)"; fi
+      - name: Media access, live
+        if: env.STORAGE == 'on'
+        run: |
+          # fresh rules and a fresh role take a few minutes to reach Storage
+          for i in 1 2 3 4; do node functions/media-admin.js check && exit 0; echo "again in 60s"; sleep 60; done
           exit 1
       - name: Budgets (Places kill switch, media cap) + API keys narrowed
         env:

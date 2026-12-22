@@ -404,8 +404,14 @@ export async function mediaURL(n, b, name) {
   if (!fb.storage) return null;
   const tries = [...new Set([b.by, n.owner, ...Object.keys(n.members)].filter(Boolean))];
   const p = (async () => {
-    for (const u of tries) {
-      try { return await getDownloadURL(sref(fb.storage, `users/${u}/media/${name}`)); } catch { /* next */ }
+    // refused in someone else's note: it only just opened to me (functions/media.js), so once more in a moment
+    for (const wait of [0, 2500, 6000]) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      let refused = false;
+      for (const u of tries) {
+        try { return await getDownloadURL(sref(fb.storage, `users/${u}/media/${name}`)); } catch (e) { refused ||= e?.code === 'storage/unauthorized' && u !== me(); }
+      }
+      if (!refused || tries.length < 2) break;
     }
     urls.delete(key); // not there yet (still on its way from the phone): ask again next time
     return null;

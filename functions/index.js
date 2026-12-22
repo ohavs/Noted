@@ -326,6 +326,8 @@ for (const col of ['places', 'placeReminders']) {
 }
 Object.assign(exports, require('./account'));
 Object.assign(exports, require('./linked'));
+Object.assign(exports, require('./media'));
+Object.assign(exports, require('./check'));
 
 // ------------------------------------------------------------------ locked categories on a linked computer
 

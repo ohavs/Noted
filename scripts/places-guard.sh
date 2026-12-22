@@ -79,16 +79,19 @@ prep() {
   fi
 
   # ---- the functions' runtime account may switch Places off
-  local num sa pol
+  local num sa pol rules
   num=$(api GET "https://cloudresourcemanager.googleapis.com/v1/projects/$P" | jq -r .projectNumber)
   sa="serviceAccount:$num-compute@developer.gserviceaccount.com"
   # serviceUsageAdmin: may switch Places off. serviceAccountTokenCreator: signs the custom tokens
   # of QR sign-in (linked computers, functions/linked.js).
-  local role
-  for role in roles/serviceusage.serviceUsageAdmin roles/iam.serviceAccountTokenCreator; do
+  # firestoreServiceAgent, to Storage's own account: storage.rules look up who is on a note.
+  rules="serviceAccount:service-$num@gcp-sa-firebasestorage.iam.gserviceaccount.com"
+  local role pair
+  for pair in "roles/serviceusage.serviceUsageAdmin $sa" "roles/iam.serviceAccountTokenCreator $sa" "roles/firebaserules.firestoreServiceAgent $rules"; do
+    role=${pair% *}; sa=${pair#* }
     pol=$(api POST "https://cloudresourcemanager.googleapis.com/v1/projects/$P:getIamPolicy" '{"options":{"requestedPolicyVersion":3}}')
     if jq -e --arg m "$sa" --arg r "$role" '.bindings[]? | select(.role==$r) | .members | index($m)' <<<"$pol" >/dev/null; then
-      echo "runtime account already has $role"
+      echo "$role: already granted"
     else
       pol=$(jq -c --arg m "$sa" --arg r "$role" '
         if any(.bindings[]?; .role==$r)

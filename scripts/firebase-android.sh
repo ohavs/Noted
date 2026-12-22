@@ -31,10 +31,3 @@ if ! jq -e '[.client[].oauth_client[]? | select(.client_type == 3)] | length > 0
 else
   echo "Google sign-in: web OAuth client present"
 fi
-
-# Storage rules follow as soon as the owner has set up Storage in the console.
-if out=$(cd "$(dirname "$0")/.." && fb deploy --only storage 2>&1); then
-  echo "storage rules deployed"
-else
-  echo "::warning::storage rules not deployed:"; tail -n 5 <<<"$out"
-fi

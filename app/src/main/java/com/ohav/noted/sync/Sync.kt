@@ -35,6 +35,7 @@ import com.ohav.noted.data.Span
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -259,7 +260,16 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
             }
             launch {
                 primed.first { it }
-                mediaKick.receiveAsFlow().debounce(1500).collect { runCatching { media(uid) } }
+                // a file not there yet (its sender is still uploading, or the note only just opened to me): again, further and further apart
+                var tries = 0
+                var again: Job? = null
+                mediaKick.receiveAsFlow().debounce(1500).collect {
+                    again?.cancel()
+                    val missing = runCatching { media(uid) }.getOrDefault(false)
+                    val ms = if (missing) MEDIA_AGAIN.getOrNull(tries) else null
+                    tries = if (missing) tries + 1 else 0
+                    if (ms != null) again = launch { delay(ms); kick() }
+                }
             }
             awaitCancellation()
         } finally {
@@ -1009,10 +1019,11 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
 
     // ------------------------------------------------------------------ media
 
-    private suspend fun media(uid: String) {
+    /** Files up and down. True when one couldn't be had yet, though the cloud answers. */
+    private suspend fun media(uid: String): Boolean {
         val bucket = runCatching { com.google.firebase.FirebaseApp.getInstance().options.storageBucket }.getOrNull()
         val storage = if (bucket.isNullOrEmpty()) null else runCatching { FirebaseStorage.getInstance() }.getOrNull()
-        if (storage == null) { _status.value = _status.value.copy(mediaOff = true); return }
+        if (storage == null) { _status.value = _status.value.copy(mediaOff = true); return false }
         val known = dao.media().associateBy { it.name }
         // file → folders it may sit in (whoever added it uploads to their own folder), over every note with media
         val wanted = LinkedHashMap<String, List<String>>()
@@ -1030,6 +1041,7 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
         val todo = wanted.filter { (name, _) -> known[name]?.uploaded != true || !Media.file(ctx, name).exists() }
         _status.value = _status.value.copy(mediaPending = todo.size)
         var left = todo.size
+        var missing = false
         for ((name, folders) in todo) {
             val f = Media.file(ctx, name)
             val ok = runCatching {
@@ -1051,7 +1063,7 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
                     var last: Exception? = null
                     for (o in folders) {
                         try { storage.reference.child("users/$o/media/$name").getFile(tmp).await(); from = o; break }
-                        catch (e: StorageException) { last = e; if (e.errorCode != StorageException.ERROR_OBJECT_NOT_FOUND) break }
+                        catch (e: StorageException) { last = e; if (e.errorCode != StorageException.ERROR_OBJECT_NOT_FOUND && e.errorCode != StorageException.ERROR_NOT_AUTHORIZED) break }
                     }
                     if (from == null) { tmp.delete(); throw last ?: IllegalStateException(name) }
                     if (!tmp.renameTo(f)) tmp.delete()
@@ -1063,23 +1075,27 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
             if (e is StorageException) {
                 when (e.errorCode) {
                     StorageException.ERROR_BUCKET_NOT_FOUND, StorageException.ERROR_PROJECT_NOT_FOUND, StorageException.ERROR_NOT_AUTHENTICATED -> {
-                        _status.value = _status.value.copy(mediaOff = true, mediaPending = left); return
+                        _status.value = _status.value.copy(mediaOff = true, mediaPending = left); return false
                     }
-                    StorageException.ERROR_RETRY_LIMIT_EXCEEDED -> { _status.value = _status.value.copy(mediaPending = left); return }
-                    // missing on the cloud too (uploader still offline): skip for now
+                    StorageException.ERROR_RETRY_LIMIT_EXCEEDED -> { _status.value = _status.value.copy(mediaPending = left); return false }
+                    // missing on the cloud too (uploader still offline), or not mine to open yet: skip for now
                 }
+                if (!f.exists()) missing = true
             } else if (e != null) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                _status.value = _status.value.copy(mediaPending = left); return
+                _status.value = _status.value.copy(mediaPending = left); return false
             }
             left--
             _status.value = _status.value.copy(mediaPending = left, mediaOff = false)
         }
+        return missing
     }
 
     companion object {
         /** How long a shared folder outlives its deleted category (longer than the undo toast). */
         private const val FOLDER_GRACE = 15_000L
+        /** Waits between tries for media that isn't there yet; then only with the next change. */
+        private val MEDIA_AGAIN = longArrayOf(4_000, 10_000, 30_000, 120_000, 600_000)
         const val PLACES = "places"
         const val PLACE_REMINDERS = "placeReminders"
 

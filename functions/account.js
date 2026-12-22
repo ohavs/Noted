@@ -8,6 +8,7 @@ const { logger } = require('firebase-functions/v2');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { getAuth } = require('firebase-admin/auth');
 const { getStorage } = require('firebase-admin/storage');
+const { forget } = require('./media').lib;
 
 async function dropAll(q) {
   const db = getFirestore();
@@ -48,6 +49,7 @@ exports.deleteAccount = onCall({ timeoutSeconds: 300, maxInstances: 2 }, async (
   } catch (e) {
     logger.warn('media cleanup', e.message);
   }
+  await forget(db, uid).catch((e) => logger.warn('media index', e.message));
   await getAuth().deleteUser(uid);
   logger.info('account deleted', uid);
   return { ok: true };

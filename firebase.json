@@ -69,7 +69,9 @@
       "ignore": [
         "node_modules",
         ".git",
-        "*.log"
+        "*.log",
+        "test",
+        "media-admin.js"
       ]
     }
   ]
