@@ -76,8 +76,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun takeOpen(intent: Intent?) {
+        // reopened from recents with the intent that first started it: that was already done — without
+        // this a shortcut / the widget's + would create (or record) another note
+        if (intent != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         intent?.getStringExtra(com.ohav.noted.reminders.Notifier.EXTRA_NOTE)?.let { openNote.value = it }
-        intent?.getStringExtra(EXTRA_NEW_IN)?.let { openNote.value = NEW_PREFIX + (intent.getStringExtra(EXTRA_NEW_MODE) ?: "text") + ":" + it }
+        // the widget names a category; the app shortcuts and the tile (res/xml/shortcuts.xml) only a mode
+        val mode = intent?.getStringExtra(EXTRA_NEW_MODE)
+        val into = intent?.getStringExtra(EXTRA_NEW_IN)
+        if (mode != null || into != null) openNote.value = NEW_PREFIX + (mode ?: "text") + ":" + into.orEmpty()
         if (intent?.action == Intent.ACTION_VIEW) com.ohav.noted.sync.Sharing.tokenOf(intent.dataString)?.let { invite.value = it }
         if (intent?.action == Intent.ACTION_VIEW) com.ohav.noted.sync.Linked.idOf(intent.data)?.let { com.ohav.noted.sync.Linked.incoming.value = it }
         // from the watch ("open on the phone"): noted://note/<id>

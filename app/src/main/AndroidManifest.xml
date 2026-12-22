@@ -45,6 +45,12 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- long press on the quick settings tile: the app -->
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <!-- invite links: https://noted-ce451.web.app/i/<token> open straight in the app -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
@@ -154,6 +160,18 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/noted_widget_info" />
         </receiver>
+
+        <!-- quick settings: a new note from anywhere -->
+        <service
+            android:name=".inbox.NewNoteTile"
+            android:exported="true"
+            android:icon="@drawable/wg_note_pencil"
+            android:label="@string/quick_note_long"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <provider
             android:name="androidx.core.content.FileProvider"

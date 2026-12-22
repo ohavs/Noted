@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -71,11 +72,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.drawOutline
@@ -101,6 +106,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -1603,13 +1609,13 @@ private fun SmartBar(state: EditorState, toasts: ToastState) {
         ) { s ->
             when (s) {
                 SubBar.None -> Spacer(Modifier.height(0.dp))
-                SubBar.Heading -> BarShell {
+                SubBar.Heading -> BarShell { BarScroll {
                     BarBtn(Ph.TextHOne, "כותרת גדולה", b?.type == BlockType.H1) { state.setType(BlockType.H1); sub = SubBar.None }
                     BarBtn(Ph.TextHTwo, "כותרת בינונית", b?.type == BlockType.H2) { state.setType(BlockType.H2); sub = SubBar.None }
                     BarBtn(Ph.TextHThree, "כותרת קטנה", b?.type == BlockType.H3) { state.setType(BlockType.H3); sub = SubBar.None }
                     BarBtn(Ph.Quotes, "ציטוט", b?.type == BlockType.Quote) { state.setType(BlockType.Quote); sub = SubBar.None }
-                }
-                SubBar.Color, SubBar.Mark -> BarShell {
+                } }
+                SubBar.Color, SubBar.Mark -> BarShell { BarScroll {
                     val prefix = if (s == SubBar.Color) "c:" else "h:"
                     val now = b?.let { Rich.inkOf(it.spans, it.sel.min, it.sel.max, prefix) }
                     Box(
@@ -1634,83 +1640,86 @@ private fun SmartBar(state: EditorState, toasts: ToastState) {
                             )
                         }
                     }
-                }
+                } }
             }
         }
-        AnimatedContent(
-            targetState = mode,
-            transitionSpec = { (fadeIn(Motion.glide()) + scaleIn(Motion.touch(), .96f)).togetherWith(fadeOut(Motion.glide())) },
-            label = "bar",
-        ) { m ->
-            BarShell {
-                when (m) {
-                    BarMode.Insert -> {
-                        BarBtn(Ph.CheckSquare, "צ׳קבוקס") { state.insert(BlockType.Check) }
-                        BarBtn(Ph.ListBullets, "תבליטים") { state.insert(BlockType.Bullet) }
-                        BarBtn(Ph.ListNumbers, "מספור") { state.insert(BlockType.Num) }
-                        BarBtn(Ph.TextHOne, "כותרת", sub == SubBar.Heading) { sub = if (sub == SubBar.Heading) SubBar.None else SubBar.Heading }
-                        BarBtn(Ph.Minus, "קו מפריד") { state.insert(BlockType.Divider) }
-                        BarBtn(Ph.Image, "תמונה") { media?.imageSheet(overlays) }
-                        BarBtn(Ph.Link, "קישור") {
-                            val clip = runCatching { clipboard.getText()?.text }.getOrNull()?.let(com.ohav.noted.data.LinkPreview::normalize)
-                            media?.linkSheet(overlays, clip)
-                        }
-                        BarBtn(Ph.Microphone, "הקלטה") { media?.record(); keyboard?.hide(); focusManager.clearFocus() }
-                        BarBtn(Ph.ScribbleLoop, "ציור") { media?.draw(); keyboard?.hide(); focusManager.clearFocus() }
-                        BarBtn(Ph.MapPin, "מקום") {
-                            state.placeSheet(ctx.applicationContext as com.ohav.noted.NotedApp, overlays, toasts)
-                            keyboard?.hide(); focusManager.clearFocus()
-                        }
-                    }
-                    BarMode.Format -> {
-                        // the system menu doesn't always come up over a selection: copying lives in the bar too
-                        BarBtn(Ph.Copy, "העתקה") {
-                            val txt = b?.value?.getSelectedText()?.text?.replace(SENTINEL, "").orEmpty()
-                            if (txt.isNotEmpty()) {
-                                (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager)
-                                    ?.setPrimaryClip(android.content.ClipData.newPlainText("noted", txt))
-                                toasts.show("הועתק", Ph.Copy)
+        // one shell for every mode: the tools change and scroll inside it, "done" stays put at its end
+        BarShell {
+            AnimatedContent(
+                targetState = mode,
+                transitionSpec = { (fadeIn(Motion.glide()) + scaleIn(Motion.touch(), .96f)).togetherWith(fadeOut(Motion.glide())) },
+                label = "bar",
+                modifier = Modifier.weight(1f),
+            ) { m ->
+                BarScroll {
+                    when (m) {
+                        BarMode.Insert -> {
+                            BarBtn(Ph.CheckSquare, "צ׳קבוקס") { state.insert(BlockType.Check) }
+                            BarBtn(Ph.ListBullets, "תבליטים") { state.insert(BlockType.Bullet) }
+                            BarBtn(Ph.ListNumbers, "מספור") { state.insert(BlockType.Num) }
+                            BarBtn(Ph.TextHOne, "כותרת", sub == SubBar.Heading) { sub = if (sub == SubBar.Heading) SubBar.None else SubBar.Heading }
+                            BarBtn(Ph.Minus, "קו מפריד") { state.insert(BlockType.Divider) }
+                            BarBtn(Ph.Image, "תמונה") { media?.imageSheet(overlays) }
+                            BarBtn(Ph.Link, "קישור") {
+                                val clip = runCatching { clipboard.getText()?.text }.getOrNull()?.let(com.ohav.noted.data.LinkPreview::normalize)
+                                media?.linkSheet(overlays, clip)
+                            }
+                            BarBtn(Ph.Microphone, "הקלטה") { media?.record(); keyboard?.hide(); focusManager.clearFocus() }
+                            BarBtn(Ph.ScribbleLoop, "ציור") { media?.draw(); keyboard?.hide(); focusManager.clearFocus() }
+                            BarBtn(Ph.MapPin, "מקום") {
+                                state.placeSheet(ctx.applicationContext as com.ohav.noted.NotedApp, overlays, toasts)
+                                keyboard?.hide(); focusManager.clearFocus()
                             }
                         }
-                        BarBtn(Ph.TextB, "מודגש", state.isOn(Rich.BOLD)) { state.style(Rich.BOLD) }
-                        BarBtn(Ph.TextItalic, "נטוי", state.isOn(Rich.ITALIC)) { state.style(Rich.ITALIC) }
-                        BarBtn(Ph.TextUnderline, "קו תחתי", state.isOn(Rich.UNDER)) { state.style(Rich.UNDER) }
-                        BarBtn(Ph.TextStrikethrough, "קו חוצה", state.isOn(Rich.STRIKE)) { state.style(Rich.STRIKE) }
-                        BarBtn(Ph.Palette, "צבע טקסט", sub == SubBar.Color) { sub = if (sub == SubBar.Color) SubBar.None else SubBar.Color }
-                        BarBtn(Ph.Highlighter, "מרקר", sub == SubBar.Mark) { sub = if (sub == SubBar.Mark) SubBar.None else SubBar.Mark }
-                        BarBtn(Ph.Link, "קישור", state.linkAt() != null) { state.inlineLinkSheet(overlays) }
-                        BarBtn(Ph.X, "ניקוי עיצוב") { state.clearStyles() }
-                    }
-                    BarMode.List -> {
-                        BarBtn(Ph.TextIndent, "הזחה") { state.indent(1) }
-                        BarBtn(Ph.TextOutdent, "ביטול הזחה") { state.indent(-1) }
-                        BarBtn(Ph.CheckSquare, "צ׳קבוקס", b?.type == BlockType.Check) { state.setType(BlockType.Check) }
-                        BarBtn(Ph.ListBullets, "תבליטים", b?.type == BlockType.Bullet) { state.setType(BlockType.Bullet) }
-                        BarBtn(Ph.ListNumbers, "מספור", b?.type == BlockType.Num) { state.setType(BlockType.Num) }
-                        BarBtn(Ph.TextB, "מודגש", state.isOn(Rich.BOLD)) { state.style(Rich.BOLD) }
-                    }
-                    BarMode.Text -> {
-                        state.linkAt()?.let { url -> BarBtn(Ph.ArrowSquareOut, "פתיחת הקישור") { com.ohav.noted.ui.media.openUrl(ctx, url) } }
-                        BarBtn(Ph.TextHOne, "כותרת", sub == SubBar.Heading || b?.type in setOf(BlockType.H1, BlockType.H2, BlockType.H3, BlockType.Quote)) {
-                            sub = if (sub == SubBar.Heading) SubBar.None else SubBar.Heading
+                        BarMode.Format -> {
+                            // the system menu doesn't always come up over a selection: copying lives in the bar too
+                            BarBtn(Ph.Copy, "העתקה") {
+                                val txt = b?.value?.getSelectedText()?.text?.replace(SENTINEL, "").orEmpty()
+                                if (txt.isNotEmpty()) {
+                                    (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager)
+                                        ?.setPrimaryClip(android.content.ClipData.newPlainText("noted", txt))
+                                    toasts.show("הועתק", Ph.Copy)
+                                }
+                            }
+                            BarBtn(Ph.TextB, "מודגש", state.isOn(Rich.BOLD)) { state.style(Rich.BOLD) }
+                            BarBtn(Ph.TextItalic, "נטוי", state.isOn(Rich.ITALIC)) { state.style(Rich.ITALIC) }
+                            BarBtn(Ph.TextUnderline, "קו תחתי", state.isOn(Rich.UNDER)) { state.style(Rich.UNDER) }
+                            BarBtn(Ph.TextStrikethrough, "קו חוצה", state.isOn(Rich.STRIKE)) { state.style(Rich.STRIKE) }
+                            BarBtn(Ph.Palette, "צבע טקסט", sub == SubBar.Color) { sub = if (sub == SubBar.Color) SubBar.None else SubBar.Color }
+                            BarBtn(Ph.Highlighter, "מרקר", sub == SubBar.Mark) { sub = if (sub == SubBar.Mark) SubBar.None else SubBar.Mark }
+                            BarBtn(Ph.Link, "קישור", state.linkAt() != null) { state.inlineLinkSheet(overlays) }
+                            BarBtn(Ph.X, "ניקוי עיצוב") { state.clearStyles() }
                         }
-                        BarBtn(Ph.CheckSquare, "צ׳קבוקס") { state.setType(BlockType.Check) }
-                        BarBtn(Ph.ListBullets, "תבליטים") { state.setType(BlockType.Bullet) }
-                        BarBtn(Ph.ListNumbers, "מספור") { state.setType(BlockType.Num) }
-                        BarBtn(Ph.TextB, "מודגש", state.isOn(Rich.BOLD)) { state.style(Rich.BOLD) }
-                        BarBtn(Ph.TextItalic, "נטוי", state.isOn(Rich.ITALIC)) { state.style(Rich.ITALIC) }
+                        BarMode.List -> {
+                            BarBtn(Ph.TextIndent, "הזחה") { state.indent(1) }
+                            BarBtn(Ph.TextOutdent, "ביטול הזחה") { state.indent(-1) }
+                            BarBtn(Ph.CheckSquare, "צ׳קבוקס", b?.type == BlockType.Check) { state.setType(BlockType.Check) }
+                            BarBtn(Ph.ListBullets, "תבליטים", b?.type == BlockType.Bullet) { state.setType(BlockType.Bullet) }
+                            BarBtn(Ph.ListNumbers, "מספור", b?.type == BlockType.Num) { state.setType(BlockType.Num) }
+                            BarBtn(Ph.TextB, "מודגש", state.isOn(Rich.BOLD)) { state.style(Rich.BOLD) }
+                        }
+                        BarMode.Text -> {
+                            state.linkAt()?.let { url -> BarBtn(Ph.ArrowSquareOut, "פתיחת הקישור") { com.ohav.noted.ui.media.openUrl(ctx, url) } }
+                            BarBtn(Ph.TextHOne, "כותרת", sub == SubBar.Heading || b?.type in setOf(BlockType.H1, BlockType.H2, BlockType.H3, BlockType.Quote)) {
+                                sub = if (sub == SubBar.Heading) SubBar.None else SubBar.Heading
+                            }
+                            BarBtn(Ph.CheckSquare, "צ׳קבוקס") { state.setType(BlockType.Check) }
+                            BarBtn(Ph.ListBullets, "תבליטים") { state.setType(BlockType.Bullet) }
+                            BarBtn(Ph.ListNumbers, "מספור") { state.setType(BlockType.Num) }
+                            BarBtn(Ph.TextB, "מודגש", state.isOn(Rich.BOLD)) { state.style(Rich.BOLD) }
+                            BarBtn(Ph.TextItalic, "נטוי", state.isOn(Rich.ITALIC)) { state.style(Rich.ITALIC) }
+                        }
                     }
                 }
-                Spacer(Modifier.width(4.dp))
-                Box(Modifier.width(1.5.dp).height(26.dp).background(c.inverseInk2.copy(alpha = .3f)))
-                BarBtn(Ph.Check, "סיום") { keyboard?.hide(); focusManager.clearFocus(); haptics.light() }
             }
+            Box(Modifier.padding(horizontal = 3.dp).width(1.5.dp).height(26.dp).background(c.inverseInk2.copy(alpha = .3f)))
+            BarBtn(Ph.Check, "סיום") { keyboard?.hide(); focusManager.clearFocus(); haptics.light() }
         }
     }
 }
 
 @Composable
-private fun BarShell(content: @Composable () -> Unit) {
+private fun BarShell(content: @Composable RowScope.() -> Unit) {
     val c = Noted.colors
     Row(
         Modifier
@@ -1718,11 +1727,43 @@ private fun BarShell(content: @Composable () -> Unit) {
             .softShadow(Shadows.float(c.isDark), 22.dp, c.inverse)
             .clip(Squircle(22.dp))
             .background(c.inverse)
-            .horizontalScroll(rememberScrollState())
             .padding(horizontal = 6.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+/** The bar's buttons, scrolling sideways; a side with more behind it fades out. */
+@Composable
+private fun BarScroll(content: @Composable RowScope.() -> Unit) {
+    val scroll = rememberScrollState()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                val w = 20.dp.toPx()
+                val behind = (scroll.value / w).coerceIn(0f, 1f)
+                val ahead = ((scroll.maxValue - scroll.value) / w).coerceIn(0f, 1f)
+                if (behind == 0f && ahead == 0f) return@drawWithContent
+                val rtl = layoutDirection == LayoutDirection.Rtl
+                val edge = w / size.width
+                drawRect(
+                    Brush.horizontalGradient(
+                        0f to Color.Black.copy(alpha = 1f - if (rtl) ahead else behind),
+                        edge to Color.Black,
+                        1f - edge to Color.Black,
+                        1f to Color.Black.copy(alpha = 1f - if (rtl) behind else ahead),
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            .horizontalScroll(scroll),
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) { content() }
+        content = content,
+    )
 }
 
 /** A bar button; a long press shows its name above it (the bar stays icons only). */

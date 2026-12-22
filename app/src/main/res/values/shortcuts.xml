@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- app shortcuts: the light note colours, in both themes (design/Colors.kt) -->
+    <color name="sc_note">#FFFAE5A0</color>
+    <color name="sc_list">#FFC6EAD5</color>
+    <color name="sc_voice">#FFF9CFB6</color>
+</resources>

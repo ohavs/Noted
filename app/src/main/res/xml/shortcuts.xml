@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long press on the app icon; new_mode = MainActivity.EXTRA_NEW_MODE (ui.editor.Start) -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="note"
+        android:enabled="true"
+        android:icon="@mipmap/sc_note"
+        android:shortcutShortLabel="@string/quick_note"
+        android:shortcutLongLabel="@string/quick_note_long">
+        <intent
+            android:action="com.ohav.noted.NEW"
+            android:targetPackage="com.ohav.noted"
+            android:targetClass="com.ohav.noted.MainActivity">
+            <extra android:name="new_mode" android:value="text" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="list"
+        android:enabled="true"
+        android:icon="@mipmap/sc_list"
+        android:shortcutShortLabel="@string/quick_list"
+        android:shortcutLongLabel="@string/quick_list_long">
+        <intent
+            android:action="com.ohav.noted.NEW"
+            android:targetPackage="com.ohav.noted"
+            android:targetClass="com.ohav.noted.MainActivity">
+            <extra android:name="new_mode" android:value="list" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="voice"
+        android:enabled="true"
+        android:icon="@mipmap/sc_voice"
+        android:shortcutShortLabel="@string/quick_voice"
+        android:shortcutLongLabel="@string/quick_voice_long">
+        <intent
+            android:action="com.ohav.noted.NEW"
+            android:targetPackage="com.ohav.noted"
+            android:targetClass="com.ohav.noted.MainActivity">
+            <extra android:name="new_mode" android:value="voice" />
+        </intent>
+    </shortcut>
+</shortcuts>
