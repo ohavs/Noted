@@ -860,6 +860,11 @@ private fun EditorPage(
                     toasts.show("השורה הועתקה", Ph.Copy)
                 }
             }
+            // a line's own reminder lives here (the note's is the bell at the top)
+            if (blk != null && blk.type in LIST_TYPES && blk.text.isNotBlank()) SheetRow(Ph.Bell, "תזכורת לשורה") {
+                overlays.sheet.close()
+                scope.launch { delay(180); remindNow(id, blk.text) }
+            }
             SheetRow(Ph.ArrowUp, "הזזה למעלה") { state.moveBy(id, -1); overlays.sheet.close() }
             SheetRow(Ph.ArrowDown, "הזזה למטה") { state.moveBy(id, 1); overlays.sheet.close() }
             SheetRow(Ph.CopySimple, "שכפול") { state.duplicate(id); overlays.sheet.close() }
@@ -1564,7 +1569,6 @@ private fun SmartBar(state: EditorState, toasts: ToastState) {
     val haptics = Noted.haptics
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    val remind = LocalRemind.current
     val b = state.current
     val vis = animateFloatAsState(if (b != null) 1f else 0f, Motion.glide(), label = "bar")
     val present by remember { derivedStateOf { vis.value > .01f } }
@@ -1578,7 +1582,11 @@ private fun SmartBar(state: EditorState, toasts: ToastState) {
         b.type == BlockType.P && b.text.isEmpty() -> BarMode.Insert
         else -> BarMode.Text
     }
-    LaunchedEffect(mode) { if (mode != BarMode.Format && mode != BarMode.Text) sub = SubBar.None }
+    // headings belong to a plain line, ink and marker to a selection
+    LaunchedEffect(mode) {
+        val ink = sub == SubBar.Color || sub == SubBar.Mark
+        if (mode == BarMode.List || mode == BarMode.Insert || ink != (mode == BarMode.Format)) sub = SubBar.None
+    }
 
     Column(
         Modifier
@@ -1653,7 +1661,6 @@ private fun SmartBar(state: EditorState, toasts: ToastState) {
                             state.placeSheet(ctx.applicationContext as com.ohav.noted.NotedApp, overlays, toasts)
                             keyboard?.hide(); focusManager.clearFocus()
                         }
-                        BarBtn(Ph.Bell, "תזכורת") { remind("", null) }
                     }
                     BarMode.Format -> {
                         // the system menu doesn't always come up over a selection: copying lives in the bar too
@@ -1680,7 +1687,6 @@ private fun SmartBar(state: EditorState, toasts: ToastState) {
                         BarBtn(Ph.CheckSquare, "צ׳קבוקס", b?.type == BlockType.Check) { state.setType(BlockType.Check) }
                         BarBtn(Ph.ListBullets, "תבליטים", b?.type == BlockType.Bullet) { state.setType(BlockType.Bullet) }
                         BarBtn(Ph.ListNumbers, "מספור", b?.type == BlockType.Num) { state.setType(BlockType.Num) }
-                        BarBtn(Ph.Bell, "תזכורת לשורה") { b?.let { remind(it.id, it.text) } }
                         BarBtn(Ph.TextB, "מודגש", state.isOn(Rich.BOLD)) { state.style(Rich.BOLD) }
                     }
                     BarMode.Text -> {
@@ -1693,8 +1699,6 @@ private fun SmartBar(state: EditorState, toasts: ToastState) {
                         BarBtn(Ph.ListNumbers, "מספור") { state.setType(BlockType.Num) }
                         BarBtn(Ph.TextB, "מודגש", state.isOn(Rich.BOLD)) { state.style(Rich.BOLD) }
                         BarBtn(Ph.TextItalic, "נטוי", state.isOn(Rich.ITALIC)) { state.style(Rich.ITALIC) }
-                        BarBtn(Ph.Palette, "צבע טקסט", sub == SubBar.Color) { sub = if (sub == SubBar.Color) SubBar.None else SubBar.Color }
-                        BarBtn(Ph.Bell, "תזכורת") { remind("", null) }
                     }
                 }
                 Spacer(Modifier.width(4.dp))
