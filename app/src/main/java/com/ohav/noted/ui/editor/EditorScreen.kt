@@ -1091,18 +1091,20 @@ private fun TitleField(state: EditorState) {
     val t = Noted.type
     Box {
         if (state.title.text.isEmpty()) Text("כותרת", style = t.title, color = c.noteInk2.copy(alpha = .45f))
-        BasicTextField(
-            value = state.title,
-            onValueChange = state::onTitle,
-            readOnly = state.readOnly,
-            textStyle = t.title.copy(color = c.noteInk, textDirection = TextDirection.Content),
-            cursorBrush = SolidColor(c.noteInk),
-            keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
-            modifier = Modifier
-                .fillMaxWidth()
-                .focusRequester(state.titleFocus)
-                .onFocusChanged { if (it.isFocused) state.focused = null },
-        )
+        DoubleTapWord { taps ->
+            BasicTextField(
+                value = state.title,
+                onValueChange = state::onTitle,
+                readOnly = state.readOnly,
+                textStyle = t.title.copy(color = c.noteInk, textDirection = TextDirection.Content),
+                cursorBrush = SolidColor(c.noteInk),
+                keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
+                modifier = taps
+                    .fillMaxWidth()
+                    .focusRequester(state.titleFocus)
+                    .onFocusChanged { if (it.isFocused) state.focused = null },
+            )
+        }
     }
 }
 
@@ -1313,33 +1315,36 @@ private fun BlockRow(
                     Text("כותבים כאן…", style = style.copy(color = c.noteInk2.copy(alpha = .5f)))
                 }
                 if (quote) Box(Modifier.width(3.dp).fillMaxHeight().background(c.noteInk, RoundedCornerShape(2.dp)))
-                BasicTextField(
-                    value = b.value,
-                    onValueChange = { state.onValue(b, it) },
-                    readOnly = state.readOnly,
-                    textStyle = style,
-                    cursorBrush = SolidColor(c.noteInk),
-                    visualTransformation = RichTransformation(b.spans, c.isDark, 1),
-                    keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
-                    onTextLayout = { l ->
-                        val at = b.value.selection.end.coerceIn(0, l.layoutInput.text.length)
-                        val line = l.getLineForOffset(at)
-                        if (state.focused == b.id && b.value.selection.collapsed && line != lastLine && lastLine >= 0) {
-                            val r = l.getCursorRect(at)
-                            scope.launch { bring.bringIntoView(r.copy(top = r.top - air / 2, bottom = r.bottom + air)) }
-                        }
-                        lastLine = line
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = if (quote) 14.dp else 0.dp)
-                        .bringIntoViewRequester(bring)
-                        .focusRequester(b.focus)
-                        .onFocusChanged {
-                            if (it.isFocused) { state.focused = b.id; state.armedDelete = null }
-                            else if (state.focused == b.id) state.focused = null
+                DoubleTapWord { taps ->
+                    BasicTextField(
+                        value = b.value,
+                        onValueChange = { state.onValue(b, it) },
+                        readOnly = state.readOnly,
+                        textStyle = style,
+                        cursorBrush = SolidColor(c.noteInk),
+                        visualTransformation = RichTransformation(b.spans, c.isDark, 1),
+                        keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
+                        onTextLayout = { l ->
+                            val at = b.value.selection.end.coerceIn(0, l.layoutInput.text.length)
+                            val line = l.getLineForOffset(at)
+                            if (state.focused == b.id && b.value.selection.collapsed && line != lastLine && lastLine >= 0) {
+                                val r = l.getCursorRect(at)
+                                scope.launch { bring.bringIntoView(r.copy(top = r.top - air / 2, bottom = r.bottom + air)) }
+                            }
+                            lastLine = line
                         },
-                )
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = if (quote) 14.dp else 0.dp)
+                            .then(taps)
+                            .bringIntoViewRequester(bring)
+                            .focusRequester(b.focus)
+                            .onFocusChanged {
+                                if (it.isFocused) { state.focused = b.id; state.armedDelete = null }
+                                else if (state.focused == b.id) state.focused = null
+                            },
+                    )
+                }
             }
             val lineTime = LocalReminders.current[ReminderEntity.idFor(state.noteId, b.id)]
             val linePlace = LocalPlaceChips.current[ReminderEntity.idFor(state.noteId, b.id)]

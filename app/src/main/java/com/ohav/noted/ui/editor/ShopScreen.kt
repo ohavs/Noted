@@ -369,14 +369,16 @@ private fun itemSheet(overlays: Overlays, state: EditorState, media: MediaHost, 
             Modifier.fillMaxWidth().height(56.dp).clip(Shapes.md).background(c.bg2).padding(horizontal = 16.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-            BasicTextField(
-                value = name, onValueChange = { if (it.length <= 80) name = it.replace("\n", "") }, singleLine = true,
-                textStyle = t.field.copy(color = c.ink, textDirection = TextDirection.Content),
-                cursorBrush = SolidColor(c.accent),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { save(); overlays.sheet.close() }),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            DoubleTapWord { taps ->
+                BasicTextField(
+                    value = name, onValueChange = { if (it.length <= 80) name = it.replace("\n", "") }, singleLine = true,
+                    textStyle = t.field.copy(color = c.ink, textDirection = TextDirection.Content),
+                    cursorBrush = SolidColor(c.accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { save(); overlays.sheet.close() }),
+                    modifier = taps.fillMaxWidth(),
+                )
+            }
         }
         // quantity
         Text("כמות", style = t.section, color = c.ink3, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
@@ -572,14 +574,16 @@ internal fun ShopAddBar(state: EditorState, toasts: ToastState) {
             Spacer(Modifier.width(12.dp))
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (text.isEmpty()) Text("מה צריך לקנות?", style = t.field, color = c.inverseInk2)
-                BasicTextField(
-                    value = text, onValueChange = { text = it.replace("\n", "").take(80) }, singleLine = true,
-                    textStyle = t.field.copy(color = c.inverseInk, textDirection = TextDirection.Content),
-                    cursorBrush = SolidColor(c.accent),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { if (text.isBlank()) focusManager.clearFocus() else add() }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { focused = it.isFocused },
-                )
+                DoubleTapWord { taps ->
+                    BasicTextField(
+                        value = text, onValueChange = { text = it.replace("\n", "").take(80) }, singleLine = true,
+                        textStyle = t.field.copy(color = c.inverseInk, textDirection = TextDirection.Content),
+                        cursorBrush = SolidColor(c.accent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { if (text.isBlank()) focusManager.clearFocus() else add() }),
+                        modifier = taps.fillMaxWidth().focusRequester(focus).onFocusChanged { focused = it.isFocused },
+                    )
+                }
             }
             // where it will go, live while typing
             if (guess != null) Text(
