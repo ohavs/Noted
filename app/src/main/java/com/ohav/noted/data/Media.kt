@@ -148,10 +148,16 @@ object Media {
     /** Names of files that just landed from the cloud, so views waiting on them can show them. */
     val arrived = MutableSharedFlow<String>(extraBufferCapacity = 64)
 
-    /** Returns once [name] is in the media folder (now, or when sync brings it). */
+    /** Names of files a screen is trying to show and that aren't here: sync goes for them now, before anything else. */
+    val wanted = MutableSharedFlow<String>(extraBufferCapacity = 64)
+
+    /** Is the file here, whole? (an empty one is a write that was cut off) */
+    fun has(ctx: Context, name: String): Boolean = file(ctx, name).length() > 0L
+
+    /** Returns once [name] is in the media folder (now, or when sync brings it, which this asks for). */
     suspend fun awaitFile(ctx: Context, name: String) {
-        if (file(ctx, name).exists()) return
-        arrived.onSubscription { if (file(ctx, name).exists()) emit(name) }.first { it == name }
+        if (has(ctx, name)) return
+        arrived.onSubscription { if (has(ctx, name)) emit(name) else wanted.tryEmit(name) }.first { it == name }
     }
 
     fun dir(ctx: Context): File = File(ctx.filesDir, "media").apply { mkdirs() }

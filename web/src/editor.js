@@ -1,7 +1,7 @@
 // The note editor: a panel in the note's colour that opens out of its card. Blocks are edited in
 // place (contenteditable per text block); every change is written per block, like the app does,
 // and changes from other devices flow in live without touching the line being typed.
-import { S, isHidden, canEdit, setMeta, writeBlocks, sameBlock, uuid, between, sinkChecked, reorder, TEXT_TYPES, pdfLabel, deleteForever, mediaURL, remId, uploadMedia, newMediaName, primeURL } from './model.js';
+import { S, isHidden, canEdit, setMeta, writeBlocks, sameBlock, uuid, between, sinkChecked, reorder, TEXT_TYPES, pdfLabel, deleteForever, mediaURL, remId, uploadMedia, showMedia, newMediaName, primeURL } from './model.js';
 import { h, $, $$, icon, animate, toast, haptic, sheet, fmtRel } from './ui.js';
 import { toHTML, fromDOM, clean, esc, INKS, INK_NAMES } from './rich.js';
 import { noteMenu, CHECK_SVG, longPress } from './main.js';
@@ -181,7 +181,7 @@ function media(b) {
           'data-scale': '.97', draggable: ed.readOnly ? 'false' : 'true', title: ed.readOnly ? '' : 'גוררים לשורה כדי לצרף אליה',
           on: { click: () => gallery(b, i), dragstart: (e) => dragPic(e, b, i), dragend: dragDone },
         }, img);
-        mediaURL(n, b, p.f).then((u) => { if (u) img.src = u; else box.classList.add('missing'); });
+        showMedia(img, box, n, b, p.f);
         strip.append(box);
       });
       return strip;
@@ -246,7 +246,8 @@ function gallery(b, at) {
   const show = (k) => {
     i = (k + pics.length) % pics.length;
     count.textContent = pics.length > 1 ? `${i + 1} / ${pics.length}` : '';
-    mediaURL(n, b, pics[i].f).then((u) => { if (u) img.src = u; });
+    img.removeAttribute('src'); // never the previous picture under this one's number
+    showMedia(img, img, n, b, pics[i].f);
     animate(img, [{ opacity: 0.4, transform: 'scale(.98)' }, { opacity: 1, transform: 'none' }], 'glide');
   };
   const nav = (d, ic, label) => pics.length > 1 ? h('button.lb-nav.press', { 'aria-label': label, on: { click: () => { haptic('tick'); show(i + d); } } }, icon(ic, true)) : null;
@@ -287,7 +288,7 @@ function linePics(b) {
       style: { '--i': i },
       on: { click: () => gallery(b, i), keydown: (e) => { if (e.key === 'Enter') gallery(b, i); }, dragstart: (e) => dragPic(e, b, i), dragend: dragDone },
     }, img, ed.readOnly ? null : h('button.line-pic-x.press', { 'aria-label': 'הסרת התמונה מהשורה', 'data-scale': '.8', on: { click: (e) => { e.stopPropagation(); takePic(b, i); } } }, icon('x')));
-    mediaURL(ed.n, b, p.f).then((u) => { if (u) img.src = u; else th.classList.add('missing'); });
+    showMedia(img, th, ed.n, b, p.f);
     box.append(th);
   });
   return box;
@@ -366,8 +367,8 @@ async function addPics(target, files, at = null) {
     markDirty(nb);
   }
   haptic('confirm');
-  const failed = (await Promise.all(made.map((m) => uploadMedia(m.name, m.blob).then(() => false, () => true)))).some(Boolean);
-  if (failed) toast('התמונה לא הועלתה — אין חיבור?', { icon: 'cloud-slash' });
+  const sent = await Promise.all(made.map((m) => uploadMedia(m.name, m.blob)));
+  if (sent.includes(false)) toast('התמונה עוד לא עלתה. היא תעלה לבד כשיהיה חיבור', { icon: 'cloud-slash' });
 }
 
 function pickPics() {

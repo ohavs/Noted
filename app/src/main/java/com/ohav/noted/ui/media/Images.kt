@@ -23,8 +23,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -37,7 +39,6 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -64,6 +65,7 @@ import com.ohav.noted.design.Ph
 import com.ohav.noted.design.Squircle
 import com.ohav.noted.design.press
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -90,13 +92,34 @@ private object BitmapCache {
 fun rememberMediaBitmap(name: String, maxPx: Int = 1024): State<ImageBitmap?> {
     val ctx = LocalContext.current.applicationContext
     val key = "$name@$maxPx"
-    return produceState(BitmapCache.cache.get(key), key) {
-        if (value == null) {
+    val out = remember(key) { mutableStateOf(BitmapCache.cache.get(key)) }
+    LaunchedEffect(key) {
+        var tries = 0
+        while (out.value == null && tries < 6) {
             Media.awaitFile(ctx, name)
-            value = withContext(Dispatchers.IO) { runCatching { BitmapCache.decode(ctx, name, maxPx) }.getOrNull() }
-                ?.also { BitmapCache.cache.put(key, it) }
+            out.value = withContext(Dispatchers.IO) {
+                try {
+                    BitmapCache.decode(ctx, name, maxPx)
+                } catch (e: OutOfMemoryError) { // make room, then once more
+                    BitmapCache.cache.trimToSize(BitmapCache.cache.maxSize() / 4)
+                    null
+                } catch (e: Exception) { null }
+            }?.also { BitmapCache.cache.put(key, it) }
+            // it may only have been a busy moment: one failure doesn't leave the picture blank until the next launch
+            if (out.value == null) delay(400L shl tries++)
         }
     }
+    return out
+}
+
+/** How visible the "on its way" mark is: nothing for a picture that only takes a moment, then in on glide. */
+@Composable
+private fun waiting(missing: Boolean): Float {
+    val a = remember { Animatable(0f) }
+    LaunchedEffect(missing) {
+        if (missing) { delay(700); a.animateTo(1f, Motion.glide()) } else a.animateTo(0f, Motion.glide())
+    }
+    return a.value
 }
 
 /** Shows a media picture; a soft placeholder until it's decoded, then it fades in (on glide). */
@@ -107,6 +130,12 @@ fun MediaImage(name: String, modifier: Modifier, maxPx: Int = 1024, fit: Boolean
     val fade = remember(name) { Animatable(if (bmp != null) 1f else 0f) }
     LaunchedEffect(bmp != null) { if (bmp != null) fade.animateTo(1f, Motion.glide()) }
     Box(modifier.background(c.noteInk.copy(alpha = .07f))) {
+        val wait = waiting(bmp == null)
+        if (wait > 0f) Icon(
+            Ph.Image, "התמונה בדרך",
+            Modifier.align(Alignment.Center).fillMaxSize(.46f).sizeIn(maxWidth = 30.dp, maxHeight = 30.dp).graphicsLayer { alpha = wait },
+            tint = c.noteInk.copy(alpha = .38f),
+        )
         bmp?.let {
             Image(
                 it, null,
@@ -281,6 +310,17 @@ private fun ZoomableImage(p: Pic, active: Boolean) {
     ) {
         val bmp by rememberMediaBitmap(p.f, 2048)
         bmp?.let { Image(it, null, Modifier.fillMaxWidth().aspectRatio(p.r), contentScale = ContentScale.Fit) }
+        val wait = waiting(bmp == null)
+        if (wait > 0f) Column(
+            Modifier.padding(horizontal = 40.dp).graphicsLayer { alpha = wait },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(Ph.CloudSlash, null, Modifier.size(40.dp), tint = Color.White.copy(alpha = .55f))
+            Spacer(Modifier.height(14.dp))
+            Text("התמונה עוד לא הגיעה למכשיר", style = Noted.type.cardTitle, color = Color.White, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Spacer(Modifier.height(4.dp))
+            Text("היא תופיע כאן לבד כשתרד", style = Noted.type.meta, color = Color.White.copy(alpha = .7f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
     }
 }
 

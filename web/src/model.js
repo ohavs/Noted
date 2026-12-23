@@ -10,6 +10,7 @@ import { httpsCallable } from 'firebase/functions';
 import { fb } from './fb.js';
 import { sameSpans } from './rich.js';
 import { keepBefore, keepNow, dropVersions, forget } from './versions.js';
+import { makeOutbox } from './outbox.js';
 import { toLocal, parseRule, next, fromLocal } from './repeat.js';
 
 export const S = {
@@ -54,6 +55,7 @@ export function start(user) {
   stop();
   S.user = user;
   const me = user.uid;
+  outbox.resume();
   const db = fb.db;
   unsub.push(onSnapshot(query(collection(db, 'notes'), where('memberIds', 'array-contains', me)), (s) => {
     for (const ch of s.docChanges()) {
@@ -427,10 +429,45 @@ export const pdfLabel = (x) => String(x?.name || '').trim().replace(/\.pdf$/i, '
 export const newMediaName = (ext) => [...crypto.getRandomValues(new Uint8Array(10))].map((x) => x.toString(16).padStart(2, '0')).join('') + '.' + ext;
 /** Shows a file just made here from memory until (and after) it's uploaded. */
 export const primeURL = (name, url) => urls.set(name, Promise.resolve(url));
-/** Into my media folder, where the app looks for whatever I added. */
-export async function uploadMedia(name, blob) {
-  if (!fb.storage || !S.user) throw new Error('no storage');
-  await uploadBytes(sref(fb.storage, `users/${me()}/media/${name}`), blob, { contentType: blob.type });
+const outbox = makeOutbox({
+  me: () => S.user?.uid,
+  // into my media folder, where the app looks for whatever I added
+  send: async (name, blob) => {
+    if (!fb.storage || !S.user) throw new Error('no storage');
+    await uploadBytes(sref(fb.storage, `users/${me()}/media/${name}`), blob, { contentType: blob.type });
+  },
+  show: (name, blob) => primeURL(name, URL.createObjectURL(blob)),
+});
+/** Sends a file made here; false = not yet, it keeps trying (also after a restart). */
+export const uploadMedia = (name, blob) => outbox.add(name, blob);
+globalThis.addEventListener?.('online', () => outbox.kick());
+
+/**
+ * Shows media file [name] of block [b] in [img] and stays with it: a file still on its way, or one whose
+ * address went stale (it was uploaded again), comes in by itself, not only the next time the note is opened.
+ * [box] is marked `missing` meanwhile.
+ */
+export function showMedia(img, box, n, b, name) {
+  let tries = 0;
+  let timer = 0;
+  // another picture took this place (the full-screen viewer pages in one <img>)
+  const ours = () => img.dataset.f === name;
+  img.dataset.f = name;
+  const later = () => {
+    if (!ours()) return;
+    box?.classList.add('missing');
+    clearTimeout(timer);
+    if (tries < 8) timer = setTimeout(() => { if (img.isConnected && ours()) load(); }, Math.min(2000 * 2 ** tries++, 120e3));
+  };
+  const load = async () => {
+    const u = await mediaURL(n, b, name);
+    if (!ours()) return;
+    if (!u) { later(); return; }
+    img.onload = () => { if (ours()) box?.classList.remove('missing'); };
+    img.onerror = () => { if (!ours()) return; if (!u.startsWith('blob:')) urls.delete(name); later(); };
+    img.src = u;
+  };
+  return load();
 }
 
 // ------------------------------------------------------------------ screens (TV)

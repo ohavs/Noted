@@ -105,6 +105,8 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
     /** The folders listener has heard from the server: only then may a missing folder be created. */
     private var foldersSeen = false
     private val mediaKick = Channel<Unit>(Channel.CONFLATED)
+    /** Files a screen is waiting for ([Media.wanted]): first in line. */
+    private val asked: MutableSet<String> = java.util.Collections.synchronizedSet(LinkedHashSet())
     /**
      * My shared folders whose category is gone, and since when. The folder outlives it for
      * [FOLDER_GRACE] so an undo gets back the same folder, members and all.
@@ -263,6 +265,8 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
                 // a file not there yet (its sender is still uploading, or the note only just opened to me): again, further and further apart
                 var tries = 0
                 var again: Job? = null
+                // someone is looking at a picture that isn't here: from the top
+                launch { Media.wanted.collect { asked += it; tries = 0; kick() } }
                 mediaKick.receiveAsFlow().debounce(1500).collect {
                     again?.cancel()
                     val missing = runCatching { media(uid) }.getOrDefault(false)
@@ -1019,11 +1023,14 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
 
     // ------------------------------------------------------------------ media
 
-    /** Files up and down. True when one couldn't be had yet, though the cloud answers. */
+    /** Files up and down. True when one is still to be had (or sent), so it's worth another try. */
     private suspend fun media(uid: String): Boolean {
         val bucket = runCatching { com.google.firebase.FirebaseApp.getInstance().options.storageBucket }.getOrNull()
         val storage = if (bucket.isNullOrEmpty()) null else runCatching { FirebaseStorage.getInstance() }.getOrNull()
         if (storage == null) { _status.value = _status.value.copy(mediaOff = true); return false }
+        // the default is ten minutes for one stuck file, with everything behind it waiting
+        storage.maxDownloadRetryTimeMillis = 20_000
+        storage.maxUploadRetryTimeMillis = 60_000
         val known = dao.media().associateBy { it.name }
         // file → folders it may sit in (whoever added it uploads to their own folder), over every note with media
         val wanted = LinkedHashMap<String, List<String>>()
@@ -1038,14 +1045,16 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
                 if (b.type == BlockType.Pdf) MediaExtra.pdf(b.extra)?.let { pdfs[it.f] = it.name }
             }
         }
-        val todo = wanted.filter { (name, _) -> known[name]?.uploaded != true || !Media.file(ctx, name).exists() }
+        // what a screen waits for, then what's missing here, then what's to be sent
+        val todo = wanted.filter { (name, _) -> known[name]?.uploaded != true || !Media.has(ctx, name) }.toList()
+            .sortedBy { (name, _) -> if (name in asked) 0 else if (!Media.has(ctx, name)) 1 else 2 }
         _status.value = _status.value.copy(mediaPending = todo.size)
         var left = todo.size
         var missing = false
         for ((name, folders) in todo) {
             val f = Media.file(ctx, name)
             val ok = runCatching {
-                if (f.exists()) {
+                if (Media.has(ctx, name)) {
                     val to = storage.reference.child("users/$uid/media/$name")
                     val from = android.net.Uri.fromFile(f)
                     // a PDF opens from the web as itself, under its own name
@@ -1066,7 +1075,8 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
                         catch (e: StorageException) { last = e; if (e.errorCode != StorageException.ERROR_OBJECT_NOT_FOUND && e.errorCode != StorageException.ERROR_NOT_AUTHORIZED) break }
                     }
                     if (from == null) { tmp.delete(); throw last ?: IllegalStateException(name) }
-                    if (!tmp.renameTo(f)) tmp.delete()
+                    if (!tmp.renameTo(f)) { tmp.delete(); throw java.io.IOException("rename") }
+                    asked -= name
                     dao.putMedia(MediaSyncEntity(name, from, true))
                     Media.arrived.tryEmit(name)
                 }
@@ -1077,13 +1087,14 @@ class Sync(private val ctx: Context, private val db: NotedDatabase, private val 
                     StorageException.ERROR_BUCKET_NOT_FOUND, StorageException.ERROR_PROJECT_NOT_FOUND, StorageException.ERROR_NOT_AUTHENTICATED -> {
                         _status.value = _status.value.copy(mediaOff = true, mediaPending = left); return false
                     }
-                    StorageException.ERROR_RETRY_LIMIT_EXCEEDED -> { _status.value = _status.value.copy(mediaPending = left); return false }
+                    // no network to speak of: the rest would only wait too
+                    StorageException.ERROR_RETRY_LIMIT_EXCEEDED -> { _status.value = _status.value.copy(mediaPending = left); return true }
                     // missing on the cloud too (uploader still offline), or not mine to open yet: skip for now
                 }
-                if (!f.exists()) missing = true
+                missing = true
             } else if (e != null) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                _status.value = _status.value.copy(mediaPending = left); return false
+                missing = true // one bad file doesn't hold up the others
             }
             left--
             _status.value = _status.value.copy(mediaPending = left, mediaOff = false)

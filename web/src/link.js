@@ -160,6 +160,7 @@ export async function leave() {
 
 async function wipe() {
   await signOut(fb.auth).catch(() => {});
+  try { indexedDB.deleteDatabase('noted-outbox'); } catch { /* */ }
   try { await terminate(fb.db); await clearIndexedDbPersistence(fb.db); } catch { /* */ }
   location.reload();
 }
