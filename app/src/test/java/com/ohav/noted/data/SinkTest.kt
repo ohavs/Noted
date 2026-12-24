@@ -22,6 +22,16 @@ class SinkTest {
         assertEquals(l, l.settleChecked())
     }
 
+    private fun seams(l: List<Block>) = doneSeams(l, { it.type == BlockType.Check }, { it.indent }, { it.done }).joinToString(" ") { l[it].id }
+
+    @Test fun seamIsWhereEachListsDoneRowsBegin() {
+        assertEquals("b", seams(listOf(c("a"), c("b", true), c("d", true))))
+        assertEquals("a", seams(listOf(c("a", true))))
+        assertEquals("", seams(listOf(c("a"), c("a1", true, 1), c("b"))))
+        assertEquals("b y", seams(listOf(c("a"), c("b", true), Block("p", BlockType.P, "x"), c("x"), c("y", true))))
+        assertEquals("", seams(emptyList()))
+    }
+
     private fun seatSink(l: List<Block>, id: String, seat: Map<String, Int>) =
         sinkChecked(l, l.indexOfFirst { it.id == id }, { it.type == BlockType.Check }, { it.indent }, { it.done }) { seat[it.id] }
 

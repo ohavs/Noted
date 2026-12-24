@@ -110,10 +110,10 @@ internal fun ShopList(
     val settling = remember { mutableStateMapOf<String, Boolean>() }
 
     LaunchedEffect(state.sinking) {
-        val id = state.sinking?.first ?: return@LaunchedEffect
+        if (state.sinking == null) return@LaunchedEffect
         delay(SETTLE_MS)
         settling.clear()
-        state.sink(id)
+        state.sink()
     }
 
     val items = state.blocks.filter { it.type == BlockType.Check && it.shopKey.isEmpty() && it.text.isNotBlank() }

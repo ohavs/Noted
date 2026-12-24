@@ -165,6 +165,7 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
 
     private fun restore(s: Snap) {
         title = TextFieldValue(s.title, TextRange(s.title.length))
+        waiting = emptyMap()
         blocks.clear()
         blocks.addAll(s.blocks.map(EdBlock::of))
         if (blocks.none { it.type in TEXT_TYPES }) blocks.add(EdBlock.new())
@@ -359,7 +360,19 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
             }
             pos += line.length + 1
         }
-        blocks.addAll(i + 1, made)
+        // Enter at the end of a done row: the new one is still to do, so it goes above the done rows;
+        // a done row cut in two stays done
+        val fresh = made.singleOrNull()?.takeIf { it.text.isEmpty() }
+        val seam = if (b.type == BlockType.Check && b.done && fresh != null && !shop) seams().let { s ->
+            (i downTo 0).takeWhile { blocks[it].type == BlockType.Check }.firstOrNull { blocks[it].id in s }
+        } else null
+        if (seam != null && fresh != null) {
+            fresh.indent = blocks[seam].indent
+            blocks.add(seam, fresh)
+        } else {
+            if (b.type == BlockType.Check && b.done) made.forEach { if (it.text.isNotEmpty()) it.done = true }
+            blocks.addAll(i + 1, made)
+        }
         made.lastOrNull()?.let { pendingFocus = it.id to if (lines.size == 2) 0 else it.text.length }
     }
 
@@ -398,32 +411,74 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
         record(true)
         // remember where it stood: unticked before leaving the note, it goes back there
         if (!b.done) seats[b.id] = blocks.mapIndexed { k, x -> x.id to k }.toMap()
-        b.done = !b.done; changed(); sinking = b.id to ++sinks; unsunk = b.id
+        waiting = if (b.id in waiting) waiting - b.id else waiting + (b.id to b.done)
+        b.done = !b.done; changed(); sinking = b.id to ++sinks
     }
 
     /** Per row ticked in this session: every row's position at that moment (ids → index). */
     private val seats = HashMap<String, Map<String, Int>>()
 
-    /** A tick whose sink hasn't played yet (the editor closing within the pause): applied before the last save. */
-    private var unsunk: String? = null
-    fun flushSink() { unsunk?.let { sink(it) } }
+    /** Rows whose sink hasn't played yet, in the order they were ticked → what they were before the tick. */
+    private var waiting by mutableStateOf<Map<String, Boolean>>(emptyMap())
+
+    /** The editor closing within the pause: applied before the last save. */
+    fun flushSink() { if (waiting.isNotEmpty()) sink() }
 
     /** A row just ticked / unticked: [BlockList] lets the tick play, then calls [sink]. */
     var sinking by mutableStateOf<Pair<String, Int>?>(null)
         private set
     private var sinks = 0
 
-    /** Moves row [id] to the bottom of its checklist (done) or back above the done rows; false if it stays. Part of the tick's undo step. */
-    fun sink(id: String): Boolean {
-        if (unsunk == id) unsunk = null
+    /** Moves every waiting row to the bottom of its checklist (done) or back above the done rows; false if all stay. Part of the tick's undo step. */
+    fun sink(): Boolean {
+        val ids = waiting.keys
+        waiting = emptyMap()
         if (shop) return arrangeShop().also { if (it) changed() }
         val now = blocks.toList()
-        val seat = seats[id]
-        val out = com.ohav.noted.data.sinkChecked(now, indexOf(id), { it.type == BlockType.Check }, { it.indent }, { it.done }, seat?.let { m -> { b: EdBlock -> m[b.id] } })
+        var out = now
+        for (id in ids) {
+            val seat = seats[id]
+            out = com.ohav.noted.data.sinkChecked(out, out.indexOfFirst { it.id == id }, { it.type == BlockType.Check }, { it.indent }, { it.done }, seat?.let { m -> { b: EdBlock -> m[b.id] } })
+        }
         if (out === now) return false
         out.forEachIndexed { k, b -> if (blocks[k] !== b) blocks[k] = b }
         changed()
         return true
+    }
+
+    /** The rows (ids) that open a list's done part: [BlockList] keeps free room above each. A row still waiting to sink counts as it was. */
+    fun seams(list: List<EdBlock> = blocks): Set<String> =
+        if (readOnly || shop) emptySet()
+        else com.ohav.noted.data.doneSeams(list, { it.type == BlockType.Check }, { it.indent }, { waiting[it.id] ?: it.done }).mapTo(HashSet()) { list[it].id }
+
+    /** Tap on the free room above the done row [id]: the list's next open row, ready to type in (an empty line already there is used). */
+    fun tapRoom(id: String) {
+        val i = indexOf(id).takeIf { it >= 0 } ?: return
+        val lvl = blocks[i].indent
+        val prev = blocks.getOrNull(i - 1)
+        if (prev != null && prev.text.isEmpty() && (prev.type == BlockType.P || prev.type == BlockType.Check && !prev.done)) {
+            if (prev.type == BlockType.P) { record(true); prev.type = BlockType.Check; prev.indent = lvl; changed() }
+            pendingFocus = prev.id to 0
+            return
+        }
+        record(true)
+        val b = EdBlock.new(BlockType.Check, indent = lvl)
+        blocks.add(i, b)
+        pendingFocus = b.id to 0
+        changed()
+    }
+
+    /** The done part the note ends with (an empty line after it doesn't count): its first row. */
+    private fun lastSeam(): String? {
+        var e = blocks.lastIndex
+        if (e > 0 && blocks[e].type == BlockType.P && blocks[e].text.isEmpty()) e--
+        if (blocks.getOrNull(e)?.let { it.type == BlockType.Check && it.done } != true) return null
+        val s = seams()
+        for (k in e downTo 0) {
+            if (blocks[k].type != BlockType.Check) return null
+            if (blocks[k].id in s) return blocks[k].id
+        }
+        return null
     }
 
     /** Turns the focused block into [type]; the same type again goes back to a paragraph. */
@@ -445,9 +500,10 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
 
     /**
      * A tap under the last block: keep writing there. An empty last row takes the caret; after a
-     * list (checkbox / bullet / number) the new row continues that list.
+     * list (checkbox / bullet / number) the new row continues that list, above its done rows.
      */
     fun tapBelow() {
+        lastSeam()?.let { return tapRoom(it) }
         val last = blocks.lastOrNull()
         if (last != null && last.type in TEXT_TYPES && last.text.isEmpty()) {
             // an empty paragraph right under a list becomes the list's next row
@@ -468,6 +524,7 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
     /** Adds a block under the focused one (an empty paragraph is converted in place). */
     fun insert(type: BlockType) {
         val b = current
+        if (b == null && type == BlockType.Check) lastSeam()?.let { return tapRoom(it) }
         record(true)
         if (type == BlockType.Divider) {
             val i = b?.let { indexOf(it.id) } ?: blocks.lastIndex

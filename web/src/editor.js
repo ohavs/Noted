@@ -1,7 +1,7 @@
 // The note editor: a panel in the note's colour that opens out of its card. Blocks are edited in
 // place (contenteditable per text block); every change is written per block, like the app does,
 // and changes from other devices flow in live without touching the line being typed.
-import { S, isHidden, canEdit, setMeta, writeBlocks, sameBlock, uuid, between, sinkChecked, reorder, TEXT_TYPES, pdfLabel, deleteForever, mediaURL, remId, uploadMedia, showMedia, newMediaName, primeURL } from './model.js';
+import { S, isHidden, canEdit, setMeta, writeBlocks, sameBlock, uuid, between, sinkChecked, doneSeams, reorder, TEXT_TYPES, pdfLabel, deleteForever, mediaURL, remId, uploadMedia, showMedia, newMediaName, primeURL } from './model.js';
 import { h, $, $$, icon, animate, toast, haptic, sheet, fmtRel } from './ui.js';
 import { toHTML, fromDOM, clean, esc, INKS, INK_NAMES } from './rich.js';
 import { noteMenu, CHECK_SVG, longPress } from './main.js';
@@ -23,7 +23,7 @@ export function openEditor(id, from, { fresh = false, replace = false } = {}) {
   const scrim = h('div.scrim.ed-scrim', { on: { click: () => closeEditor() } });
   const layer = h('div.layer.ed-layer', scrim, panel);
   $('#overlay').append(layer);
-  ed = { id, panel, layer, scrim, from, fresh, readOnly, blocks: [], saved: new Map(), dirty: new Set(), removed: new Set(), title: '', titleDirty: false, timer: 0, focusId: null };
+  ed = { id, panel, layer, scrim, from, fresh, readOnly, blocks: [], saved: new Map(), dirty: new Set(), removed: new Set(), title: '', titleDirty: false, timer: 0, focusId: null, waiting: new Map(), sinkTimer: 0 };
   const me = ed;
   const until = Date.now() + 8000;
   const wait = () => {
@@ -75,6 +75,7 @@ export async function closeEditor({ fromHistory = false } = {}) {
   S.listeners.delete(onRemote);
   removeEventListener('popstate', onPop);
   if (!fromHistory && history.state?.editor) history.back();
+  sinkWaiting(e);
   dropEmptyLists(e);
   await flush(e).catch(() => {});
   const n = S.all.get(e.id);
@@ -116,6 +117,7 @@ function build() {
     ),
     readOnly ? null : toolbar(),
   ));
+  layRooms();
 }
 
 function peopleLine(n) {
@@ -639,7 +641,12 @@ function keys(e, b, el) {
     const tail = { text: b.text.slice(off), spans: clip(b.spans, off, b.text.length, -off) };
     b.spans = clip(b.spans, 0, off, 0); b.text = b.text.slice(0, off);
     markDirty(b); rerow(b, null, true);
-    const nb = insertAfter(b, { type: list ? b.type : 'P', text: tail.text, spans: tail.spans, indent: b.indent || 0 });
+    if (b.type === 'Check' && b.done) {
+      // at the end of a done row: the new one is still to do, so it goes above the done rows; cut in two, both stay done
+      const seam = tail.text ? null : seamAbove(b);
+      if (seam) { focusBlock(insertAt(ed.blocks.indexOf(seam), { type: 'Check', indent: seam.indent || 0 }).id, 0); return; }
+    }
+    const nb = insertAfter(b, { type: list ? b.type : 'P', done: b.type === 'Check' && b.done && !!tail.text, text: tail.text, spans: tail.spans, indent: b.indent || 0 });
     focusBlock(nb.id, 0);
     return;
   }
@@ -692,12 +699,15 @@ function sync(b, el) { const { text, spans } = fromDOM(el); b.text = text; b.spa
 const shift = (spans, d) => spans.map((s) => ({ ...s, s: s.s + d, e: s.e + d })).filter((s) => s.e > 0);
 const clip = (spans, a, z, d) => spans.map((s) => ({ ...s, s: Math.max(s.s, a) + d, e: Math.min(s.e, z) + d })).filter((s) => s.e > s.s);
 
-function insertAfter(b, { type = 'P', text = '', spans = [], indent = 0 }) {
-  const i = ed.blocks.indexOf(b);
-  const nb = { id: uuid(), type, text, spans, indent, done: false, x: '', o: between(b.o, ed.blocks[i + 1]?.o) };
-  ed.blocks.splice(i + 1, 0, nb);
+const insertAfter = (b, v) => insertAt(ed.blocks.indexOf(b) + 1, v);
+
+function insertAt(i, { type = 'P', text = '', spans = [], indent = 0, done = false }) {
+  const prev = ed.blocks[i - 1];
+  const nb = { id: uuid(), type, text, spans, indent, done, x: '', o: between(prev?.o, ed.blocks[i]?.o) };
+  ed.blocks.splice(i, 0, nb);
   const r = row(nb);
-  ed.panel.querySelector(`.ed-row[data-id="${b.id}"]`).after(r);
+  if (prev) rowOf(prev).after(r); else $('.ed-blocks', ed.panel).prepend(r);
+  layRooms();
   animate(r, [{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], 'glide');
   markDirty(nb);
   return nb;
@@ -734,24 +744,82 @@ function removeBlock(b, undoable) {
 
 function tick(b) {
   if (ed.readOnly) { haptic('reject'); toast('יש לך הרשאת צפייה בפתק הזה', { icon: 'eye' }); return; }
+  if (ed.waiting.has(b.id)) ed.waiting.delete(b.id); else ed.waiting.set(b.id, b.done);
   b.done = !b.done;
   haptic(b.done ? 'confirm' : 'light');
   const r = ed.panel.querySelector(`.ed-row[data-id="${b.id}"]`);
   r?.classList.toggle('done', b.done);
   // sink it below the open lines of its list (after a beat, so the tick is seen)
-  const i = ed.blocks.indexOf(b);
-  const sunk = sinkChecked(ed.blocks, i);
   markDirty(b);
-  if (sunk !== ed.blocks) setTimeout(() => {
-    if (!ed) return;
+  clearTimeout(ed.sinkTimer);
+  const e = ed;
+  ed.sinkTimer = setTimeout(() => {
+    if (ed !== e) return;
     const firstTops = new Map($$('.ed-row', ed.panel).map((el) => [el.dataset.id, el.getBoundingClientRect().top]));
-    ed.blocks = sunk;
-    reorder(ed.blocks).forEach(markDirty);
+    if (sinkWaiting(ed)) schedule();
     const box = $('.ed-blocks', ed.panel);
     ed.blocks.forEach((x) => { const el = box.querySelector(`.ed-row[data-id="${x.id}"]`); if (el) box.append(el); });
     $$('.ed-row', ed.panel).forEach((el) => { const d = (firstTops.get(el.dataset.id) ?? 0) - el.getBoundingClientRect().top; if (d) animate(el, [{ transform: `translateY(${d}px)` }, { transform: 'none' }], 'glide'); });
     renumber();
   }, 380);
+}
+
+/** Sinks every row ticked since the last time, in that order (the rows keep their identity — the page's handlers hold them). */
+function sinkWaiting(e) {
+  clearTimeout(e.sinkTimer);
+  const ids = [...e.waiting.keys()];
+  e.waiting.clear();
+  let list = e.blocks;
+  for (const id of ids) list = sinkChecked(list, list.findIndex((b) => b.id === id));
+  if (list === e.blocks) return false;
+  const own = new Map(e.blocks.map((b) => [b.id, b]));
+  reorder(list).forEach((b) => { own.get(b.id).o = b.o; e.dirty.add(b.id); });
+  e.blocks = list.map((b) => own.get(b.id));
+  return true;
+}
+
+// ---- the free room above a list's done rows: a click there starts the list's next row
+
+const seams = () => (ed.readOnly ? [] : doneSeams(ed.blocks, (b) => ed.waiting.get(b.id) ?? b.done));
+
+function layRooms() {
+  const box = $('.ed-blocks', ed.panel);
+  if (!box) return;
+  const old = $$('.ed-room', box);
+  for (const b of seams()) {
+    const r = rowOf(b);
+    if (!r) continue;
+    let p = r.previousElementSibling;
+    while (p && !p.classList.contains('ed-room') && !blockOf(p.dataset.id)) p = p.previousElementSibling; // past a row folding away
+    if (p?.classList.contains('ed-room')) { old.splice(old.indexOf(p), 1); continue; }
+    // the caret stays put until the click, so an empty row above isn't dropped on the way
+    r.before(h('div.ed-room', { title: 'שורה חדשה', on: { mousedown: (e) => e.preventDefault(), click: (e) => roomClick(e.currentTarget) } }));
+  }
+  old.forEach((el) => el.remove());
+}
+
+function roomClick(el) {
+  let r = el.nextElementSibling;
+  while (r && !blockOf(r.dataset.id)) r = r.nextElementSibling;
+  if (r) tapRoom(blockOf(r.dataset.id));
+}
+
+function tapRoom(b) {
+  const i = ed.blocks.indexOf(b);
+  const prev = ed.blocks[i - 1];
+  if (prev && !clean(prev.text) && (prev.type === 'P' || (prev.type === 'Check' && !prev.done))) {
+    if (prev.type === 'P') { prev.type = 'Check'; prev.indent = b.indent || 0; markDirty(prev); rerow(prev); }
+    focusBlock(prev.id, 0);
+    return;
+  }
+  focusBlock(insertAt(i, { type: 'Check', indent: b.indent || 0 }).id, 0);
+}
+
+/** The start of the done part [b] is in. */
+function seamAbove(b) {
+  const s = new Set(seams());
+  for (let k = ed.blocks.indexOf(b); k >= 0 && ed.blocks[k].type === 'Check'; k--) if (s.has(ed.blocks[k])) return ed.blocks[k];
+  return null;
 }
 
 function setType(type) {
@@ -817,11 +885,15 @@ function rerow(b, off = null, keepFocus = false) {
   else if (keepFocus) { /* focus moves on to the next row */ }
 }
 
-function renumber() { $$('.ed-row.t-num', ed.panel).forEach((el) => { const b = blockOf(el.dataset.id); if (b) el.querySelector('.num').textContent = numberOf(b) + '.'; }); }
+function renumber() { layRooms(); $$('.ed-row.t-num', ed.panel).forEach((el) => { const b = blockOf(el.dataset.id); if (b) el.querySelector('.num').textContent = numberOf(b) + '.'; }); }
 
 function tailClick() {
   if (ed.readOnly) return;
   const last = ed.blocks.at(-1);
+  // a note that ends with done rows goes on above them (an empty line after them doesn't count)
+  const end = last?.type === 'P' && !clean(last.text) ? ed.blocks.at(-2) : last;
+  const seam = end?.type === 'Check' && end.done ? seamAbove(end) : null;
+  if (seam) { tapRoom(seam); return; }
   if (last && TEXT_TYPES.has(last.type) && !last.text) { focusBlock(last.id, 0); return; }
   const nb = insertAfter(last, {});
   focusBlock(nb.id, 0);

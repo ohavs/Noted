@@ -241,6 +241,19 @@ export function sinkChecked(list, i) {
   return [...list.slice(0, s), ...head, ...ordered.flatMap(([a, b]) => list.slice(a, b)), ...list.slice(e + 1)];
 }
 
+/** Port of doneSeams: the first done row of each list (at the list's own indent). */
+export function doneSeams(list, done = (b) => b.done) {
+  const out = [];
+  for (let i = 0; i < list.length;) {
+    if (list[i].type !== 'Check') { i++; continue; }
+    const s = i; while (i < list.length && list[i].type === 'Check') i++;
+    const run = list.slice(s, i), lvl = Math.min(...run.map((b) => b.indent || 0));
+    const b = run.find((x) => (x.indent || 0) === lvl && done(x));
+    if (b) out.push(b);
+  }
+  return out;
+}
+
 /** Port of Orders.assign: keeps the longest run of keys already in order, gives the rest new keys between their neighbours; returns those. */
 export function reorder(list) {
   const n = list.length;

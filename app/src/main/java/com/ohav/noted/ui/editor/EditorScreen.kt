@@ -1108,6 +1108,9 @@ private fun TitleField(state: EditorState) {
     }
 }
 
+/** Free room between a list's open rows and its done ones: about three rows. */
+private val DONE_ROOM = 104.dp
+
 /** Blocks with drag-to-reorder from their handle; neighbours glide out of the way. */
 @Composable
 private fun BlockList(state: EditorState, onBlockMenu: (String) -> Unit, toasts: ToastState) {
@@ -1120,20 +1123,33 @@ private fun BlockList(state: EditorState, onBlockMenu: (String) -> Unit, toasts:
 
     fun shiftOf(id: String) = shifts.getOrPut(id) { Animatable(0f) }
 
-    // a ticked row waits for its tick to draw, then sinks to the bottom of its list; every row that
-    // moved glides from where it was (heights are known, so old and new tops are sums)
-    LaunchedEffect(state.sinking) {
-        val id = state.sinking?.first ?: return@LaunchedEffect
-        delay(420)
-        if (dragId != null) return@LaunchedEffect
-        fun tops(): Map<String, Float> { var y = 0f; return state.blocks.associate { b -> b.id to y.also { y += heights[b.id] ?: 0 } } }
-        val before = tops()
-        if (!state.sink(id)) return@LaunchedEffect
-        val after = tops()
-        after.forEach { (k, y) ->
-            val d = (before[k] ?: y) - y
-            if (d != 0f) shiftOf(k).let { a -> scope.launch { a.snapTo(a.value + d); a.animateTo(0f, Motion.glide()) } }
+    // done rows sit apart, below open room for the next rows: a tap there starts one
+    val seams by remember(state) { derivedStateOf { state.seams() } }
+    val room = with(LocalDensity.current) { DONE_ROOM.roundToPx() }
+    /** Each row's top in the column if the rows stood as [list] (heights are known, so tops are sums). */
+    fun tops(list: List<EdBlock> = state.blocks): Map<String, Float> {
+        val s = state.seams(list)
+        var y = 0f
+        return list.associate { b ->
+            if (b.id in s) y += room
+            b.id to y.also { y += heights[b.id] ?: 0 }
         }
+    }
+    /** Rows whose top changed glide there from where they were. */
+    fun glide(before: Map<String, Float>, after: Map<String, Float>, except: String? = null) = after.forEach { (k, y) ->
+        val d = (before[k] ?: y) - y
+        if (d != 0f && k != except) shiftOf(k).let { a -> scope.launch { a.snapTo(a.value + d); a.animateTo(0f, Motion.glide()) } }
+    }
+
+    // a ticked row waits for its tick to draw, then sinks to the bottom of its list together with
+    // any other ticked meanwhile; every row that moved glides from where it was
+    LaunchedEffect(state.sinking) {
+        if (state.sinking == null) return@LaunchedEffect
+        delay(420)
+        snapshotFlow { dragId }.first { it == null }
+        val before = tops()
+        state.sink()
+        glide(before, tops())
     }
 
     Column(Modifier.fillMaxWidth()) {
@@ -1163,6 +1179,15 @@ private fun BlockList(state: EditorState, onBlockMenu: (String) -> Unit, toasts:
                     delay(900)
                     glow.animateTo(0f, Motion.glide())
                 }
+                if (b.id in seams) Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(DONE_ROOM)
+                        .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "שורה חדשה") {
+                            haptics.light()
+                            state.tapRoom(b.id)
+                        },
+                )
                 Box(
                     Modifier
                         .zIndex(if (dragging || up.value > .01f) 1f else 0f)
@@ -1193,22 +1218,18 @@ private fun BlockList(state: EditorState, onBlockMenu: (String) -> Unit, toasts:
                         onDrag = { dy ->
                             dragDy += dy
                             val idx = state.indexOf(b.id)
-                            val next = state.blocks.getOrNull(idx + 1)
-                            val prev = state.blocks.getOrNull(idx - 1)
-                            val nh = next?.let { heights[it.id] }?.toFloat()
-                            val ph = prev?.let { heights[it.id] }?.toFloat()
-                            if (next != null && nh != null && dragDy > nh / 2) {
-                                state.move(idx, idx + 1)
-                                dragDy -= nh
-                                val a = shiftOf(next.id)
-                                scope.launch { a.snapTo(nh); a.animateTo(0f, Motion.glide()) }
-                                haptics.tick()
-                            } else if (prev != null && ph != null && dragDy < -ph / 2) {
-                                state.move(idx, idx - 1)
-                                dragDy += ph
-                                val a = shiftOf(prev.id)
-                                scope.launch { a.snapTo(-ph); a.animateTo(0f, Motion.glide()) }
-                                haptics.tick()
+                            val to = if (dragDy > 0f) idx + 1 else idx - 1
+                            if (idx >= 0 && dragDy != 0f && to in state.blocks.indices) {
+                                // how far the row itself travels by trading places (the room above the done rows may move too)
+                                val before = tops()
+                                val after = tops(state.blocks.toMutableList().apply { add(to, removeAt(idx)) })
+                                val step = after.getValue(b.id) - before.getValue(b.id)
+                                if (step != 0f && (step > 0f) == (dragDy > 0f) && kotlin.math.abs(dragDy) > kotlin.math.abs(step) / 2) {
+                                    state.move(idx, to)
+                                    dragDy -= step
+                                    glide(before, after, except = b.id)
+                                    haptics.tick()
+                                }
                             }
                         },
                         onDragEnd = {

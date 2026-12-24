@@ -285,6 +285,7 @@ button.rem-chip { border: 0; font-family: inherit; cursor: pointer; }
 .row-tool { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: var(--note-ink-2); font-size: 17px; }
 .row-tool:hover { background: color-mix(in srgb, var(--note-ink) 9%, transparent); color: var(--note-ink); }
 .ed-hr { flex: 1; border: 0; height: 1.5px; background: color-mix(in srgb, var(--note-ink) 16%, transparent); margin: 14px 0; }
+.ed-room { height: 104px; cursor: text; }
 .ed-tail { min-height: 120px; cursor: text; }
 .ink[data-c="Red"] { color: #C8372D; } .ink[data-c="Orange"] { color: #C2620F; } .ink[data-c="Green"] { color: #2B7A4B; } .ink[data-c="Blue"] { color: #2D5FC4; } .ink[data-c="Purple"] { color: #8136B0; }
 :root[data-theme="dark"] .ink[data-c="Red"] { color: #FF8A7A; } :root[data-theme="dark"] .ink[data-c="Orange"] { color: #FFB067; } :root[data-theme="dark"] .ink[data-c="Green"] { color: #7FD6A2; } :root[data-theme="dark"] .ink[data-c="Blue"] { color: #8FB4FF; } :root[data-theme="dark"] .ink[data-c="Purple"] { color: #D7A2F5; }

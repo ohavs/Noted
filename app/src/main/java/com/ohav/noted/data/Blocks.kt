@@ -103,6 +103,23 @@ fun <T> settleChecked(list: List<T>, isCheck: (T) -> Boolean, indent: (T) -> Int
     return out
 }
 
+/**
+ * Where each list's done rows begin (the first ticked row at the list's own indent): the editor leaves
+ * open room above it, to write the next rows in.
+ */
+fun <T> doneSeams(list: List<T>, isCheck: (T) -> Boolean, indent: (T) -> Int, done: (T) -> Boolean): List<Int> {
+    val out = ArrayList<Int>()
+    var i = 0
+    while (i < list.size) {
+        if (!isCheck(list[i])) { i++; continue }
+        val s = i
+        while (i < list.size && isCheck(list[i])) i++
+        val lvl = (s until i).minOf { indent(list[it]) }
+        (s until i).firstOrNull { indent(list[it]) == lvl && done(list[it]) }?.let { out += it }
+    }
+    return out
+}
+
 fun List<Block>.settleChecked(): List<Block> = settleChecked(this, { it.type == BlockType.Check }, { it.indent }, { it.done })
 
 fun List<Block>.sinkChecked(id: String): List<Block> =
