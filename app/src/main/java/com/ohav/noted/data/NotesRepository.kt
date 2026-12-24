@@ -116,6 +116,25 @@ class NotesRepository(private val db: NotedDatabase) {
         dao.setBlocks(noteId, Blocks.serialize(cur.toMutableList().apply { add(at.coerceIn(0, size), b) }), now())
     }
 
+    /** Removes every ticked row; returns the rows as they were, for the undo toast ([undoClear]). */
+    suspend fun clearDone(noteId: String): List<Block>? = db.withTransaction {
+        val old = Blocks.parse((dao.get(noteId) ?: return@withTransaction null).blocks)
+        if (old.none { it.type == BlockType.Check && it.done }) return@withTransaction null
+        dao.setBlocks(noteId, Blocks.serialize(old.withoutDone()), now())
+        old
+    }
+
+    /** Puts the rows [clearDone] removed back where they were, keeping whatever else changed since. */
+    suspend fun undoClear(noteId: String, before: List<Block>) = db.withTransaction {
+        val cur = Blocks.parse((dao.get(noteId) ?: return@withTransaction).blocks)
+        val was = before.associateBy { it.id }
+        val out = cur.map { b -> was[b.id]?.let { b.copy(indent = it.indent) } ?: b }.toMutableList()
+        before.forEachIndexed { i, b ->
+            if (b.type == BlockType.Check && b.done && cur.none { it.id == b.id }) out.add(i.coerceIn(0, out.size), b)
+        }
+        dao.setBlocks(noteId, Blocks.serialize(out), now())
+    }
+
     suspend fun setPinned(ids: List<String>, on: Boolean) = dao.setPinned(ids, on, now())
 
     /**

@@ -446,10 +446,53 @@ class EditorState(val noteId: String, title: String, blocks: List<Block>) {
         return true
     }
 
-    /** The rows (ids) that open a list's done part: [BlockList] keeps free room above each. A row still waiting to sink counts as it was. */
-    fun seams(list: List<EdBlock> = blocks): Set<String> =
-        if (readOnly || shop) emptySet()
-        else com.ohav.noted.data.doneSeams(list, { it.type == BlockType.Check }, { it.indent }, { waiting[it.id] ?: it.done }).mapTo(HashSet()) { list[it].id }
+    /**
+     * Lists with done rows, for [BlockList]: free room above the row each one's done part opens with ([DonePart.seam]), and
+     * the line that counts and clears them there — or under the list's last row ([DonePart.last]) when only deeper rows
+     * are done. A row still waiting to sink counts as it was.
+     */
+    fun doneParts(list: List<EdBlock> = blocks): List<DonePart> =
+        if (readOnly || shop) emptyList()
+        else com.ohav.noted.data.doneLists(list, { it.type == BlockType.Check }, { it.indent }, { waiting[it.id] ?: it.done })
+            .map { l -> DonePart(l.seam?.let { list[it].id }, list[l.rows.last].id) }
+
+    /** Whether the done rows are unfolded (closed when the note opens, like the shopping list's cart). */
+    var doneOpen by mutableStateOf(false)
+
+    /** Rows folded away under their list's done bar. */
+    fun folded(): Set<String> =
+        if (doneOpen || readOnly || shop) emptySet()
+        else com.ohav.noted.data.doneRows(blocks, { it.type == BlockType.Check }, { it.indent }, { waiting[it.id] ?: it.done }).mapTo(HashSet()) { it.id }
+
+    data class DonePart(val seam: String?, val last: String)
+
+    private fun seams(): Set<String> = doneParts().mapNotNullTo(HashSet()) { it.seam }
+
+    /** The list row [id] is in. */
+    private fun rowsAround(id: String): List<EdBlock> {
+        val i = indexOf(id)
+        if (blocks.getOrNull(i)?.type != BlockType.Check) return emptyList()
+        var s = i
+        while (s > 0 && blocks[s - 1].type == BlockType.Check) s--
+        return blocks.drop(s).takeWhile { it.type == BlockType.Check }
+    }
+
+    fun doneIn(id: String): Int = rowsAround(id).count { it.done }
+
+    /** Removes the done rows of the list row [id] is in (one undo step); returns how many went. */
+    fun clearDone(id: String): Int {
+        val rows = rowsAround(id)
+        val gone = rows.filter { it.done }
+        if (gone.isEmpty()) return 0
+        record(true)
+        com.ohav.noted.data.keptRows(rows, { true }, { it.indent }, { it.done }).forEach { (b, lvl) -> b.indent = lvl }
+        blocks.removeAll(gone)
+        waiting = waiting - gone.map { it.id }.toSet()
+        if (blocks.none { it.type in TEXT_TYPES }) blocks.add(EdBlock.new())
+        if (gone.any { it.id == focused }) focused = null
+        changed()
+        return gone.size
+    }
 
     /** Tap on the free room above the done row [id]: the list's next open row, ready to type in (an empty line already there is used). */
     fun tapRoom(id: String) {

@@ -173,6 +173,7 @@ fun NoteCard(
     onLongClick: () -> Unit,
     onToggleCheck: (String) -> Unit,
     onDeleteLine: (String) -> Unit = {},
+    onClearDone: () -> Unit = {},
     onOpenEditor: () -> Unit,
     selecting: Boolean = false,
     selected: Boolean = false,
@@ -272,7 +273,7 @@ fun NoteCard(
                 if (locked) LockedLine()
                 else if (showSummary) Summary(n, blocks, hit, Modifier.graphicsLayer { alpha = 1f - open.value })
                 if (!locked && (expanded || showFull)) {
-                    FullContent(n, blocks, hit?.q, onToggleCheck, onDeleteLine, onOpenEditor, pull, Modifier.graphicsLayer { alpha = open.value })
+                    FullContent(n, blocks, hit?.q, onToggleCheck, onDeleteLine, onClearDone, onOpenEditor, pull, Modifier.graphicsLayer { alpha = open.value })
                 }
             }
         }
@@ -364,7 +365,7 @@ private fun MetaItem(icon: ImageVector, text: String?) {
 }
 
 @Composable
-private fun FullContent(n: NoteEntity, blocks: List<Block>, q: String?, onToggleCheck: (String) -> Unit, onDeleteLine: (String) -> Unit, onOpenEditor: () -> Unit, pull: CardPull?, modifier: Modifier) {
+private fun FullContent(n: NoteEntity, blocks: List<Block>, q: String?, onToggleCheck: (String) -> Unit, onDeleteLine: (String) -> Unit, onClearDone: () -> Unit, onOpenEditor: () -> Unit, pull: CardPull?, modifier: Modifier) {
     val c = Noted.colors
     val t = Noted.type
     // rich text is built once per block content, not on every pass
@@ -374,7 +375,7 @@ private fun FullContent(n: NoteEntity, blocks: List<Block>, q: String?, onToggle
     // a ticked row sinks to the bottom of its list (rows glide to their new places), stays struck
     // through for a moment, then folds away; the editor still has it
     Ticked.version.collectAsState().value
-    val gone = blocks.count { !Ticked.shows(it) }
+    val ticked = blocks.count { it.type == BlockType.Check && it.done }
     val scope = rememberCoroutineScope()
     val tops = remember { HashMap<String, Float>() }
     val glides = remember { HashMap<String, Animatable<Float, AnimationVector1D>>() }
@@ -425,22 +426,49 @@ private fun FullContent(n: NoteEntity, blocks: List<Block>, q: String?, onToggle
             }
             } }
         }
-        AnimatedVisibility(gone > 0, enter = fadeIn(Motion.glide()) + expandVertically(Motion.glide()), exit = fadeOut(Motion.glide()) + shrinkVertically(Motion.glide())) {
-            Row(
-                Modifier
-                    .padding(top = 2.dp, bottom = 6.dp)
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onOpenEditor() },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(Ph.Checks, null, Modifier.size(16.dp), tint = c.noteInk2)
-                Text(if (gone == 1) "פריט אחד בוצע" else "$gone פריטים בוצעו", style = Noted.type.meta, color = c.noteInk2)
+        AnimatedVisibility(ticked > 0, enter = fadeIn(Motion.glide()) + expandVertically(Motion.glide()), exit = fadeOut(Motion.glide()) + shrinkVertically(Motion.glide())) {
+            // the count stays put while it folds away with its last row
+            val last = remember { intArrayOf(1) }
+            if (ticked > 0) last[0] = ticked
+            Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onOpenEditor() }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Ph.Checks, null, Modifier.size(16.dp), tint = c.noteInk2)
+                    Text(if (last[0] == 1) "פריט אחד בוצע" else "${last[0]} פריטים בוצעו", style = Noted.type.meta, color = c.noteInk2)
+                }
+                if (!n.shareInfo.readOnly) ClearDone(onClear = onClearDone)
             }
         }
         val paper = c.note(NoteColor.of(n.color))
         LocalReminders.current[n.id]?.let { r -> CardChip(if (r.repeat.repeats) Ph.Repeat else Ph.BellRinging, r.chip(), paper) }
         placeChips[n.id]?.let { pc -> CardChip(if (pc.leave) Ph.SignOut else Ph.MapPin, pc.text + if (pc.always) " · בכל פעם" else "", paper) }
         ExpandHint(onOpenEditor, pull)
+    }
+}
+
+/** "Clear" for a list's done rows: quiet ink on a soft patch of the note, with a full-size touch area. */
+@Composable
+fun ClearDone(patch: Boolean = true, onClear: () -> Unit) {
+    val c = Noted.colors
+    Row(
+        Modifier
+            .press(scale = .92f, haptic = false) { onClear() }
+            .semantics { contentDescription = "ניקוי השורות שבוצעו" }
+            .padding(vertical = 5.dp)
+            .clip(com.ohav.noted.design.Squircle(10.dp))
+            .background(c.noteInk.copy(alpha = if (patch) .08f else 0f))
+            .padding(start = 9.dp, end = 11.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(Ph.Broom, null, Modifier.size(15.dp), tint = c.noteInk)
+        Text("ניקוי", style = Noted.type.meta, color = c.noteInk)
     }
 }
 

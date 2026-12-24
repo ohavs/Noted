@@ -103,22 +103,56 @@ fun <T> settleChecked(list: List<T>, isCheck: (T) -> Boolean, indent: (T) -> Int
     return out
 }
 
+/** A list with done rows in it: its [rows], and where its done part begins ([seam]; null when only deeper rows are done). */
+data class DoneList(val rows: IntRange, val seam: Int?)
+
 /**
- * Where each list's done rows begin (the first ticked row at the list's own indent): the editor leaves
- * open room above it, to write the next rows in.
+ * Every list (run of checklist rows) with something done. The done part begins at the first ticked row at the
+ * list's own indent: the editor leaves open room above it, to write the next rows in.
  */
-fun <T> doneSeams(list: List<T>, isCheck: (T) -> Boolean, indent: (T) -> Int, done: (T) -> Boolean): List<Int> {
-    val out = ArrayList<Int>()
+fun <T> doneLists(list: List<T>, isCheck: (T) -> Boolean, indent: (T) -> Int, done: (T) -> Boolean): List<DoneList> {
+    val out = ArrayList<DoneList>()
     var i = 0
     while (i < list.size) {
         if (!isCheck(list[i])) { i++; continue }
         val s = i
         while (i < list.size && isCheck(list[i])) i++
-        val lvl = (s until i).minOf { indent(list[it]) }
-        (s until i).firstOrNull { indent(list[it]) == lvl && done(list[it]) }?.let { out += it }
+        val rows = s until i
+        if (rows.none { done(list[it]) }) continue
+        val lvl = rows.minOf { indent(list[it]) }
+        out += DoneList(rows, rows.firstOrNull { indent(list[it]) == lvl && done(list[it]) })
     }
     return out
 }
+
+/** The rows folded away with the done ones: every ticked row, and whatever sits under it. */
+fun <T> doneRows(list: List<T>, isCheck: (T) -> Boolean, indent: (T) -> Int, done: (T) -> Boolean): List<T> {
+    var under = -1 // indent of the ticked row above, while still inside it
+    return list.filter { r ->
+        if (!isCheck(r)) { under = -1; return@filter false }
+        if (under >= 0 && indent(r) > under) return@filter true
+        under = if (done(r)) indent(r) else -1
+        under >= 0
+    }
+}
+
+/** Clearing the done [rows]: the ones that stay → their indent then (an open row under a cleared one moves up a level). */
+fun <T> keptRows(rows: List<T>, isCheck: (T) -> Boolean, indent: (T) -> Int, done: (T) -> Boolean): List<Pair<T, Int>> {
+    val gone = ArrayList<Int>() // indents of the cleared rows this one sits under
+    val out = ArrayList<Pair<T, Int>>()
+    for (r in rows) {
+        if (!isCheck(r)) { gone.clear(); out += r to indent(r); continue }
+        while (gone.isNotEmpty() && gone.last() >= indent(r)) gone.removeAt(gone.lastIndex)
+        if (done(r)) gone += indent(r) else out += r to indent(r) - gone.size
+    }
+    return out
+}
+
+fun List<Block>.withoutDone(): List<Block> =
+    keptRows(this, { it.type == BlockType.Check }, { it.indent }, { it.done }).map { (b, lvl) -> if (b.indent == lvl) b else b.copy(indent = lvl) }
+
+/** "3 שורות נוקו" — after clearing [n] done rows. */
+fun clearedText(n: Int): String = if (n == 1) "שורה אחת נוקתה" else "$n שורות נוקו"
 
 fun List<Block>.settleChecked(): List<Block> = settleChecked(this, { it.type == BlockType.Check }, { it.indent }, { it.done })
 

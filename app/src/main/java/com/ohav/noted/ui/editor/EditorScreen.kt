@@ -1108,6 +1108,40 @@ private fun TitleField(state: EditorState) {
     }
 }
 
+/**
+ * Over a list's done rows, in the manner of the shopping list's cart: how many, a tap folds / unfolds them,
+ * and "clear" at the far edge — below the free room, out of the way of writing.
+ */
+@Composable
+private fun DoneBar(count: Int, open: Boolean, glide: () -> Float, onToggle: () -> Unit, onClear: () -> Unit) {
+    val c = Noted.colors
+    val t = Noted.type
+    val shown = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, Motion.glide()) }
+    val turn by animateFloatAsState(if (open) 1f else 0f, Motion.glide(), label = "doneTurn")
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(DONE_BAR)
+            .graphicsLayer { alpha = shown.value.coerceIn(0f, 1f); translationY = glide() }
+            .padding(bottom = 8.dp)
+            .press(scale = .98f, onClick = onToggle)
+            .clip(com.ohav.noted.design.Shapes.sm)
+            .background(c.noteInk.copy(alpha = .06f))
+            .padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Ph.Checks, null, Modifier.size(17.dp), tint = c.noteInk2)
+        Text("בוצעו · $count", style = t.meta, color = c.noteInk, modifier = Modifier.padding(start = 8.dp))
+        Icon(Ph.CaretDown, if (open) "סגירה" else "פתיחה", Modifier.padding(start = 6.dp).size(13.dp).graphicsLayer { rotationZ = turn * 180f }, tint = c.noteInk2)
+        Box(Modifier.weight(1f))
+        com.ohav.noted.ui.home.ClearDone(patch = false, onClear = onClear)
+    }
+}
+
+/** Height of [DoneBar], with the air under it. */
+private val DONE_BAR = 52.dp
+
 /** Free room between a list's open rows and its done ones: about three rows. */
 private val DONE_ROOM = 104.dp
 
@@ -1124,22 +1158,48 @@ private fun BlockList(state: EditorState, onBlockMenu: (String) -> Unit, toasts:
     fun shiftOf(id: String) = shifts.getOrPut(id) { Animatable(0f) }
 
     // done rows sit apart, below open room for the next rows: a tap there starts one
-    val seams by remember(state) { derivedStateOf { state.seams() } }
+    val parts by remember(state) { derivedStateOf { state.doneParts() } }
     val room = with(LocalDensity.current) { DONE_ROOM.roundToPx() }
-    /** Each row's top in the column if the rows stood as [list] (heights are known, so tops are sums). */
+    val bar = with(LocalDensity.current) { DONE_BAR.roundToPx() }
+    // how unfolded each row is (1 = all of it); a done row folds under its list's bar
+    val folds = remember { HashMap<String, Animatable<Float, AnimationVector1D>>() }
+    val folded by remember(state) { derivedStateOf { state.folded() } }
+    fun barKey(k: Int) = "bar:$k"
+    /** Each row's top (and each done bar's) in the column if the rows stood as [list] (heights are known, so tops are sums). */
     fun tops(list: List<EdBlock> = state.blocks): Map<String, Float> {
-        val s = state.seams(list)
+        val p = state.doneParts(list)
+        val over = HashMap<String, Int>()
+        val under = HashMap<String, Int>()
+        p.forEachIndexed { k, d -> if (d.seam != null) over[d.seam] = k else under[d.last] = k }
+        val out = HashMap<String, Float>()
         var y = 0f
-        return list.associate { b ->
-            if (b.id in s) y += room
-            b.id to y.also { y += heights[b.id] ?: 0 }
+        for (b in list) {
+            over[b.id]?.let { k -> y += room; out[barKey(k)] = y; y += bar }
+            out[b.id] = y
+            y += (heights[b.id] ?: 0) * (folds[b.id]?.value ?: 1f)
+            under[b.id]?.let { k -> out[barKey(k)] = y; y += bar }
         }
+        return out
     }
     /** Rows whose top changed glide there from where they were. */
     fun glide(before: Map<String, Float>, after: Map<String, Float>, except: String? = null) = after.forEach { (k, y) ->
         val d = (before[k] ?: y) - y
         if (d != 0f && k != except) shiftOf(k).let { a -> scope.launch { a.snapTo(a.value + d); a.animateTo(0f, Motion.glide()) } }
     }
+
+    fun clear(id: String) {
+        val before = tops()
+        val n = state.clearDone(id)
+        if (n == 0) return
+        glide(before, tops())
+        haptics.medium()
+        toasts.show(com.ohav.noted.data.clearedText(n), Ph.Broom, "ביטול") { state.undo() }
+    }
+
+    // the caret never stays in a row that folded away; sent into one, it unfolds them
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(folded) { if (state.focused in folded) focusManager.clearFocus() }
+    LaunchedEffect(state.pendingFocus) { if (state.pendingFocus?.first in folded) state.doneOpen = true }
 
     // a ticked row waits for its tick to draw, then sinks to the bottom of its list together with
     // any other ticked meanwhile; every row that moved glides from where it was
@@ -1179,23 +1239,31 @@ private fun BlockList(state: EditorState, onBlockMenu: (String) -> Unit, toasts:
                     delay(900)
                     glow.animateTo(0f, Motion.glide())
                 }
-                if (b.id in seams) Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(DONE_ROOM)
-                        .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "שורה חדשה") {
-                            haptics.light()
-                            state.tapRoom(b.id)
-                        },
-                )
-                Box(
+                if (parts.any { it.seam == b.id }) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(DONE_ROOM)
+                            .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "שורה חדשה") {
+                                haptics.light()
+                                state.tapRoom(b.id)
+                            },
+                    )
+                    val k = parts.indexOfFirst { it.seam == b.id }
+                    DoneBar(state.doneIn(b.id), state.doneOpen, { shiftOf(barKey(k)).value }, { haptics.tick(); state.doneOpen = !state.doneOpen }) { clear(b.id) }
+                }
+                val hide = b.id in folded
+                val fold = remember { Animatable(if (hide) 0f else 1f) }.also { folds[b.id] = it }
+                LaunchedEffect(hide) { fold.animateTo(if (hide) 0f else 1f, Motion.glide()) }
+                val inSight by remember { derivedStateOf { fold.value > 0f } }
+                if (!hide || inSight) Box(
                     Modifier
                         .zIndex(if (dragging || up.value > .01f) 1f else 0f)
                         // only while unfolding: a lifted row's shadow and scale must not be cut
-                        .then(if (grow.value < 1f) Modifier.clipToBounds() else Modifier)
+                        .then(if (grow.value < 1f || fold.value < 1f) Modifier.clipToBounds() else Modifier)
                         .layout { m, c ->
                             val p = m.measure(c)
-                            val g = grow.value.coerceIn(0f, 1f)
+                            val g = grow.value.coerceIn(0f, 1f) * fold.value.coerceIn(0f, 1f)
                             layout(p.width, (p.height * g).roundToInt()) { p.placeRelativeWithLayer(0, 0) { alpha = g } }
                         }
                         .onSizeChanged { heights[b.id] = it.height }
@@ -1218,12 +1286,19 @@ private fun BlockList(state: EditorState, onBlockMenu: (String) -> Unit, toasts:
                         onDrag = { dy ->
                             dragDy += dy
                             val idx = state.indexOf(b.id)
-                            val to = if (dragDy > 0f) idx + 1 else idx - 1
-                            if (idx >= 0 && dragDy != 0f && to in state.blocks.indices) {
+                            val dir = if (dragDy > 0f) 1 else -1
+                            if (idx >= 0 && dragDy != 0f) {
                                 // how far the row itself travels by trading places (the room above the done rows may move too)
                                 val before = tops()
-                                val after = tops(state.blocks.toMutableList().apply { add(to, removeAt(idx)) })
-                                val step = after.getValue(b.id) - before.getValue(b.id)
+                                var after = before
+                                var step = 0f
+                                var to = idx
+                                // folded rows take no room: go past them to the next thing in sight
+                                while (step == 0f && to + dir in state.blocks.indices) {
+                                    to += dir
+                                    after = tops(state.blocks.toMutableList().apply { add(to, removeAt(idx)) })
+                                    step = after.getValue(b.id) - before.getValue(b.id)
+                                }
                                 if (step != 0f && (step > 0f) == (dragDy > 0f) && kotlin.math.abs(dragDy) > kotlin.math.abs(step) / 2) {
                                     state.move(idx, to)
                                     dragDy -= step
@@ -1243,6 +1318,8 @@ private fun BlockList(state: EditorState, onBlockMenu: (String) -> Unit, toasts:
                         toasts = toasts,
                     )
                 }
+                val foot = parts.indexOfFirst { it.seam == null && it.last == b.id }
+                if (foot >= 0) DoneBar(state.doneIn(b.id), state.doneOpen, { shiftOf(barKey(foot)).value }, { haptics.tick(); state.doneOpen = !state.doneOpen }) { clear(b.id) }
             }
         }
     }

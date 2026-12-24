@@ -1,6 +1,6 @@
 import { boot, onUser, signIn, logOut, fb } from './fb.js';
 import { qrPanel, ensureLinked, watchDevice, cutNotice, prefetchPair } from './link.js';
-import { S, start, stop, changed, COLORS, createNote, setMeta, pinnedIn, pinFields, toggleCheck, writeBlocks, deleteForever, createCategory, remId, deleteAccount, pdfLabel, wantOcr } from './model.js';
+import { S, start, stop, changed, COLORS, createNote, setMeta, pinnedIn, pinFields, toggleCheck, clearDone, clearedText, writeBlocks, deleteForever, createCategory, remId, deleteAccount, pdfLabel, wantOcr } from './model.js';
 import { h, $, icon, applyMotion, applyTheme, toast, sheet, confirmDialog, promptDialog, haptic, settings, animate, fmtRel } from './ui.js';
 import { toHTML, clean, esc } from './rich.js';
 import { openEditor } from './editor.js';
@@ -333,7 +333,7 @@ function card(n) {
     ),
     h('div.card-body', ...shown.map((b) => cardBlock(n, b))),
     hidden ? h('div.card-hit', icon({ Voice: 'waveform', Link: 'link', Place: 'map-pin', Pdf: 'file-pdf' }[hit.b.type] || (hit.read ? 'image' : 'magnifying-glass')), h('span', excerpt(hit.text, q))) : null,
-    doneCount ? h('div.card-more', `${doneCount} סומנו`) : null,
+    doneCount ? h('div.card-more', h('span', `${doneCount} סומנו`), n.role === 'viewer' || n.trashedAt ? null : clearButton(() => clearCard(n))) : null,
     rem || prem ? h('div.card-rems', rem ? reminderChip(rem) : null, prem ? placeChip(prem) : null) : null,
     n.shared ? avatars(n) : null,
   );
@@ -417,6 +417,15 @@ export async function deleteLine(n, b) {
   const fresh = S.notes.get(n.id) || n;
   await writeBlocks(fresh, [], [b.id]);
   toast('השורה נמחקה', { icon: 'trash', action: 'ביטול', onAction: () => writeBlocks(S.notes.get(n.id) || fresh, [b]) });
+}
+
+/** "Clear" for the done rows, on a card and in the editor. */
+export const clearButton = (f) => h('button.clear-done.press', { 'aria-label': 'ניקוי השורות שבוצעו', 'data-scale': '.92', on: { click: (e) => { e.stopPropagation(); f(); }, keydown: (e) => e.stopPropagation() } }, icon('broom'), 'ניקוי');
+
+async function clearCard(n) {
+  haptic('medium');
+  const { count, undo } = await clearDone(S.notes.get(n.id) || n);
+  if (count) toast(clearedText(count), { icon: 'broom', action: 'ביטול', onAction: undo });
 }
 
 // ------------------------------------------------------------------ note menu

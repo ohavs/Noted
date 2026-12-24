@@ -1,10 +1,10 @@
 // The note editor: a panel in the note's colour that opens out of its card. Blocks are edited in
 // place (contenteditable per text block); every change is written per block, like the app does,
 // and changes from other devices flow in live without touching the line being typed.
-import { S, isHidden, canEdit, setMeta, writeBlocks, sameBlock, uuid, between, sinkChecked, doneSeams, reorder, TEXT_TYPES, pdfLabel, deleteForever, mediaURL, remId, uploadMedia, showMedia, newMediaName, primeURL } from './model.js';
+import { S, isHidden, canEdit, setMeta, writeBlocks, sameBlock, uuid, between, sinkChecked, doneLists, doneRows, keptRows, clearedText, reorder, TEXT_TYPES, pdfLabel, deleteForever, mediaURL, remId, uploadMedia, showMedia, newMediaName, primeURL } from './model.js';
 import { h, $, $$, icon, animate, toast, haptic, sheet, fmtRel } from './ui.js';
 import { toHTML, fromDOM, clean, esc, INKS, INK_NAMES } from './rich.js';
-import { noteMenu, CHECK_SVG, longPress } from './main.js';
+import { noteMenu, CHECK_SVG, longPress, clearButton } from './main.js';
 import { openReminder, reminderChip, placeChip } from './reminders.js';
 
 let ed = null;
@@ -23,7 +23,7 @@ export function openEditor(id, from, { fresh = false, replace = false } = {}) {
   const scrim = h('div.scrim.ed-scrim', { on: { click: () => closeEditor() } });
   const layer = h('div.layer.ed-layer', scrim, panel);
   $('#overlay').append(layer);
-  ed = { id, panel, layer, scrim, from, fresh, readOnly, blocks: [], saved: new Map(), dirty: new Set(), removed: new Set(), title: '', titleDirty: false, timer: 0, focusId: null, waiting: new Map(), sinkTimer: 0 };
+  ed = { id, panel, layer, scrim, from, fresh, readOnly, blocks: [], saved: new Map(), dirty: new Set(), removed: new Set(), title: '', titleDirty: false, timer: 0, focusId: null, waiting: new Map(), sinkTimer: 0, doneOpen: false };
   const me = ed;
   const until = Date.now() + 8000;
   const wait = () => {
@@ -674,7 +674,7 @@ function keys(e, b, el) {
     return;
   }
   if ((e.key === 'ArrowUp' && off === 0) || (e.key === 'ArrowDown' && off === el.innerText.replace(/\n$/, '').length)) {
-    const texts = ed.blocks.filter((x) => TEXT_TYPES.has(x.type));
+    const hide = folded(), texts = ed.blocks.filter((x) => TEXT_TYPES.has(x.type) && !hide.has(x.id));
     const k = texts.indexOf(b) + (e.key === 'ArrowUp' ? -1 : 1);
     if (texts[k]) { e.preventDefault(); focusBlock(texts[k].id, e.key === 'ArrowUp' ? texts[k].text.length : 0); }
   }
@@ -755,12 +755,12 @@ function tick(b) {
   const e = ed;
   ed.sinkTimer = setTimeout(() => {
     if (ed !== e) return;
-    const firstTops = new Map($$('.ed-row', ed.panel).map((el) => [el.dataset.id, el.getBoundingClientRect().top]));
-    if (sinkWaiting(ed)) schedule();
-    const box = $('.ed-blocks', ed.panel);
-    ed.blocks.forEach((x) => { const el = box.querySelector(`.ed-row[data-id="${x.id}"]`); if (el) box.append(el); });
-    $$('.ed-row', ed.panel).forEach((el) => { const d = (firstTops.get(el.dataset.id) ?? 0) - el.getBoundingClientRect().top; if (d) animate(el, [{ transform: `translateY(${d}px)` }, { transform: 'none' }], 'glide'); });
-    renumber();
+    gliding(() => {
+      if (sinkWaiting(ed)) schedule();
+      const box = $('.ed-blocks', ed.panel);
+      ed.blocks.forEach((x) => { const el = rowOf(x); if (el) box.append(el); });
+      renumber();
+    });
   }, 380);
 }
 
@@ -780,7 +780,10 @@ function sinkWaiting(e) {
 
 // ---- the free room above a list's done rows: a click there starts the list's next row
 
-const seams = () => (ed.readOnly ? [] : doneSeams(ed.blocks, (b) => ed.waiting.get(b.id) ?? b.done));
+/** The done rows (and what's under them) while they're folded: closed when a note opens, like the shopping list's cart on the phone. */
+const folded = () => new Set(ed.readOnly || ed.doneOpen ? [] : doneRows(ed.blocks, (b) => ed.waiting.get(b.id) ?? b.done).map((b) => b.id));
+const parts = () => (ed.readOnly ? [] : doneLists(ed.blocks, (b) => ed.waiting.get(b.id) ?? b.done));
+const seams = () => parts().map((p) => p.seam).filter(Boolean);
 
 function layRooms() {
   const box = $('.ed-blocks', ed.panel);
@@ -796,6 +799,96 @@ function layRooms() {
     r.before(h('div.ed-room', { title: 'שורה חדשה', on: { mousedown: (e) => e.preventDefault(), click: (e) => roomClick(e.currentTarget) } }));
   }
   old.forEach((el) => el.remove());
+  // the line that counts the done rows and clears them: right over them (under the list when only deeper rows are done)
+  $$('.ed-done', box).forEach((el) => el.remove());
+  for (const p of parts()) {
+    const k = p.rows.filter((b) => b.done).length;
+    const bar = h('div.ed-done',
+      h('button.ed-done-fold.press', { 'aria-expanded': String(ed.doneOpen), 'data-scale': '.98', on: { mousedown: (e) => e.preventDefault(), click: toggleDone } }, icon('checks'), h('span', `בוצעו · ${k}`), icon('caret-down')),
+      clearButton(() => clearRows(p.rows)));
+    if (p.seam) rowOf(p.seam)?.before(bar); else rowOf(p.rows.at(-1))?.after(bar);
+  }
+  const hide = folded();
+  $$('.ed-row', box).forEach((el) => el.classList.toggle('folded', hide.has(el.dataset.id)));
+}
+
+function toggleDone() {
+  haptic('tick');
+  gliding(() => { ed.doneOpen = !ed.doneOpen; layRooms(); });
+  const carets = $$('.ed-done-fold .ph-caret-down', ed.panel);
+  carets.forEach((el) => animate(el, [{ transform: `rotate(${ed.doneOpen ? 0 : 180}deg)` }, { transform: `rotate(${ed.doneOpen ? 180 : 0}deg)` }], 'glide'));
+}
+
+/**
+ * Runs [change] and lets every row (and done bar) still here glide from where it was; a row that got
+ * folded away slides into its bar, one that came out of it fades in.
+ */
+function gliding(change) {
+  const box = $('.ed-blocks', ed.panel);
+  const seen = () => new Map([...$$('.ed-row:not(.folded)', box).map((el) => [el.dataset.id, el]), ...$$('.ed-done', box).map((el, k) => ['bar' + k, el])]);
+  const tops = new Map([...seen()].map(([k, el]) => [k, el.getBoundingClientRect().top]));
+  change();
+  const now = seen(), origin = box.getBoundingClientRect().top;
+  for (const [k, el] of now) {
+    const d = tops.has(k) ? tops.get(k) - el.getBoundingClientRect().top : 0;
+    if (!tops.has(k)) animate(el, [{ opacity: 0, transform: 'translateY(-8px)' }, { opacity: 1, transform: 'none' }], 'glide');
+    else if (d) animate(el, [{ transform: `translateY(${d}px)` }, { transform: 'none' }], 'glide');
+  }
+  for (const el of $$('.ed-row.folded', box)) {
+    if (!tops.has(el.dataset.id)) continue;
+    let bar = el; // the bar over it, else the next one (only deeper rows are done)
+    while (bar && !bar.classList.contains('ed-done')) bar = bar.previousElementSibling;
+    if (!bar) { bar = el; while (bar && !bar.classList.contains('ed-done')) bar = bar.nextElementSibling; }
+    const from = tops.get(el.dataset.id) - origin, to = bar ? bar.offsetTop : from;
+    const ghost = el.cloneNode(true);
+    ghost.removeAttribute('data-id');
+    ghost.inert = true;
+    ghost.className = el.className.replace('ed-row', 'ed-row ghost').replace('folded', '');
+    box.append(ghost);
+    animate(ghost, [{ transform: `translateY(${from}px)`, opacity: 1 }, { transform: `translateY(${to}px)`, opacity: 0 }], 'glide').finished.then(() => ghost.remove()).catch(() => ghost.remove());
+  }
+}
+
+function clearRows(rows) {
+  rows = rows.map((b) => blockOf(b.id)).filter(Boolean);
+  const gone = rows.filter((b) => b.done);
+  if (!gone.length) return;
+  const e = ed;
+  const was = [...e.blocks];
+  const lifted = keptRows(rows).filter(([b, lvl]) => (b.indent || 0) !== lvl).map(([b, lvl]) => [b, b.indent || 0, lvl]);
+  haptic('medium');
+  gliding(() => {
+    gone.forEach((b) => { e.waiting.delete(b.id); e.dirty.delete(b.id); if (e.saved.has(b.id)) e.removed.add(b.id); rowOf(b)?.remove(); });
+    e.blocks = e.blocks.filter((b) => !gone.includes(b));
+    lifted.forEach(([b, , lvl]) => { b.indent = lvl; markDirty(b); rowOf(b).style.paddingInlineStart = lvl * 22 + 'px'; });
+    if (!e.blocks.some((x) => TEXT_TYPES.has(x.type))) insertAt(e.blocks.length, {});
+    renumber();
+  });
+  schedule();
+  toast(clearedText(gone.length), { icon: 'broom', action: 'ביטול', onAction: () => {
+    if (ed !== e) { // the note was closed meanwhile
+      const n = S.notes.get(e.id);
+      if (n) writeBlocks(n, [...gone, ...lifted.flatMap(([b, lvl]) => { const x = n.blocks.find((y) => y.id === b.id); return x ? [{ ...x, indent: lvl }] : []; })]);
+      return;
+    }
+    gliding(() => {
+      for (const b of gone) {
+        if (blockOf(b.id)) continue;
+        // back under the nearest row that came before it and is still here
+        let k = was.indexOf(b) - 1;
+        while (k >= 0 && !e.blocks.includes(was[k])) k--;
+        const at = k < 0 ? 0 : e.blocks.indexOf(was[k]) + 1;
+        const prev = e.blocks[at - 1];
+        e.blocks.splice(at, 0, b);
+        const r = row(b);
+        if (prev) rowOf(prev).after(r); else $('.ed-blocks', e.panel).prepend(r);
+        animate(r, [{ opacity: 0 }, { opacity: 1 }], 'glide');
+        markDirty(b);
+      }
+      lifted.forEach(([b, lvl]) => { if (!e.blocks.includes(b)) return; b.indent = lvl; markDirty(b); rowOf(b).style.paddingInlineStart = lvl * 22 + 'px'; });
+      renumber();
+    });
+  } });
 }
 
 function roomClick(el) {
@@ -824,7 +917,7 @@ function seamAbove(b) {
 
 function setType(type) {
   const b = current();
-  if (!b) { const last = ed.blocks.filter((x) => TEXT_TYPES.has(x.type)).at(-1); if (last) { focusBlock(last.id, last.text.length); setTimeout(() => setType(type), 30); } return; }
+  if (!b) { const hide = folded(), last = ed.blocks.filter((x) => TEXT_TYPES.has(x.type) && !hide.has(x.id)).at(-1); if (last) { focusBlock(last.id, last.text.length); setTimeout(() => setType(type), 30); } return; }
   const el = textEl(b.id); sync(b, el);
   const off = caret(el);
   b.type = b.type === type ? 'P' : type;
@@ -911,6 +1004,7 @@ function caret(el) {
 function focusBlock(id, off) {
   const el = textEl(id);
   if (!el) return;
+  if (el.closest('.folded')) { ed.doneOpen = true; layRooms(); }
   el.focus();
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   let left = off ?? 0, node, set = false;

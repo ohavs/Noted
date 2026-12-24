@@ -241,17 +241,57 @@ export function sinkChecked(list, i) {
   return [...list.slice(0, s), ...head, ...ordered.flatMap(([a, b]) => list.slice(a, b)), ...list.slice(e + 1)];
 }
 
-/** Port of doneSeams: the first done row of each list (at the list's own indent). */
-export function doneSeams(list, done = (b) => b.done) {
+/** Port of doneLists: lists with something done → { rows, seam } (seam: the first done row at the list's own indent, or null). */
+export function doneLists(list, done = (b) => b.done) {
   const out = [];
   for (let i = 0; i < list.length;) {
     if (list[i].type !== 'Check') { i++; continue; }
     const s = i; while (i < list.length && list[i].type === 'Check') i++;
-    const run = list.slice(s, i), lvl = Math.min(...run.map((b) => b.indent || 0));
-    const b = run.find((x) => (x.indent || 0) === lvl && done(x));
-    if (b) out.push(b);
+    const rows = list.slice(s, i), lvl = Math.min(...rows.map((b) => b.indent || 0));
+    if (rows.some(done)) out.push({ rows, seam: rows.find((x) => (x.indent || 0) === lvl && done(x)) || null });
   }
   return out;
+}
+
+/** Port of doneRows: every ticked row and whatever sits under it — folded away together. */
+export function doneRows(list, done = (b) => b.done) {
+  let under = -1;
+  return list.filter((r) => {
+    const lvl = r.indent || 0;
+    if (r.type !== 'Check') { under = -1; return false; }
+    if (under >= 0 && lvl > under) return true;
+    under = done(r) ? lvl : -1;
+    return under >= 0;
+  });
+}
+
+/** Port of keptRows: clearing the done ones → [row, its indent then] for each that stays (an open row under a cleared one moves up a level). */
+export function keptRows(rows) {
+  let gone = [];
+  const out = [];
+  for (const r of rows) {
+    const lvl = r.indent || 0;
+    if (r.type !== 'Check') { gone = []; out.push([r, lvl]); continue; }
+    while (gone.length && gone.at(-1) >= lvl) gone.pop();
+    if (r.done) gone.push(lvl); else out.push([r, lvl - gone.length]);
+  }
+  return out;
+}
+export const clearedText = (n) => (n === 1 ? 'שורה אחת נוקתה' : `${n} שורות נוקו`);
+
+/** Removes a note's ticked rows (from its card). → { count, undo } */
+export async function clearDone(n) {
+  const gone = n.blocks.filter((b) => b.type === 'Check' && b.done);
+  const lifted = keptRows(n.blocks).filter(([b, lvl]) => (b.indent || 0) !== lvl);
+  await writeBlocks(n, lifted.map(([b, indent]) => ({ ...b, indent })), gone.map((b) => b.id));
+  return {
+    count: gone.length,
+    undo: () => {
+      const now = S.notes.get(n.id) || n;
+      const back = lifted.flatMap(([b]) => { const x = now.blocks.find((y) => y.id === b.id); return x ? [{ ...x, indent: b.indent || 0 }] : []; });
+      return writeBlocks(now, [...gone, ...back]);
+    },
+  };
 }
 
 /** Port of Orders.assign: keeps the longest run of keys already in order, gives the rest new keys between their neighbours; returns those. */

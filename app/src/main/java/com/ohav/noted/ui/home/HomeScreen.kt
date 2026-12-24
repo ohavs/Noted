@@ -819,6 +819,14 @@ fun HomeScreen(app: NotedApp, toasts: ToastState, chrome: Chrome, onSettings: ()
                                 toasts.show("השורה נמחקה", Ph.Trash, "ביטול") { scope.launch { app.notes.restoreBlock(n.id, at, b) } }
                             }
                         },
+                        onClearDone = {
+                            scope.launch {
+                                val before = app.notes.clearDone(n.id) ?: return@launch
+                                haptics.medium()
+                                val gone = before.count { it.type == com.ohav.noted.data.BlockType.Check && it.done }
+                                toasts.show(com.ohav.noted.data.clearedText(gone), Ph.Broom, "ביטול") { scope.launch { app.notes.undoClear(n.id, before) } }
+                            }
+                        },
                         onOpenEditor = { openEditor(n) },
                         pull = remember(n) { pullFor(n) },
                         selecting = selecting,

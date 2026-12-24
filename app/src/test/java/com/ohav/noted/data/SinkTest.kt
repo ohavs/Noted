@@ -22,14 +22,24 @@ class SinkTest {
         assertEquals(l, l.settleChecked())
     }
 
-    private fun seams(l: List<Block>) = doneSeams(l, { it.type == BlockType.Check }, { it.indent }, { it.done }).joinToString(" ") { l[it].id }
+    private fun seams(l: List<Block>) = doneLists(l, { it.type == BlockType.Check }, { it.indent }, { it.done }).joinToString(" ") { d -> d.seam?.let { l[it].id } ?: ("under " + l[d.rows.last].id) }
 
     @Test fun seamIsWhereEachListsDoneRowsBegin() {
         assertEquals("b", seams(listOf(c("a"), c("b", true), c("d", true))))
         assertEquals("a", seams(listOf(c("a", true))))
-        assertEquals("", seams(listOf(c("a"), c("a1", true, 1), c("b"))))
+        assertEquals("under b", seams(listOf(c("a"), c("a1", true, 1), c("b"))))
         assertEquals("b y", seams(listOf(c("a"), c("b", true), Block("p", BlockType.P, "x"), c("x"), c("y", true))))
         assertEquals("", seams(emptyList()))
+    }
+
+    @Test fun doneRowsFoldWithWhatIsUnderThem() {
+        val l = listOf(c("a"), c("a1", true, 1), c("a2", indent = 1), Block("p", BlockType.P, "x"), c("b", true), c("b1", indent = 1), c("d", true), c("e"))
+        assertEquals("a1 b b1 d", ids(doneRows(l, { it.type == BlockType.Check }, { it.indent }, { it.done })))
+    }
+
+    @Test fun clearingKeepsOpenRowsAndLiftsOrphans() {
+        val l = listOf(c("a"), c("a1", true, 1), c("a2", indent = 2), Block("p", BlockType.P, "x"), c("b", true), c("b1", indent = 1), c("d", true))
+        assertEquals("a0 a21 p0 b10", l.withoutDone().joinToString(" ") { it.id + it.indent })
     }
 
     private fun seatSink(l: List<Block>, id: String, seat: Map<String, Int>) =
