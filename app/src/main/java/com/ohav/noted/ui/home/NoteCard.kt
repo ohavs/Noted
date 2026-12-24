@@ -101,6 +101,7 @@ import com.ohav.noted.ui.editor.Rich
 import com.ohav.noted.data.BlockType
 import com.ohav.noted.data.NoteEntity
 import com.ohav.noted.data.Search
+import com.ohav.noted.data.shareInfo
 import com.ohav.noted.design.Motion
 import com.ohav.noted.design.NoteColor
 import com.ohav.noted.design.Noted
