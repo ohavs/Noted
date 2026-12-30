@@ -17,6 +17,7 @@ import android.content.res.Resources
 import android.view.View
 import android.widget.RemoteViews
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.glance.appwidget.AndroidRemoteViews
 import android.net.Uri
@@ -40,11 +41,13 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
+import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
@@ -63,6 +66,7 @@ import androidx.glance.layout.Row
 import androidx.glance.layout.RowScope
 import androidx.glance.layout.absolutePadding
 import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
@@ -106,6 +110,9 @@ import kotlinx.coroutines.flow.first
 class NotedWidget : GlanceAppWidget() {
     override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
 
+    /** Two drawings, the launcher shows the one that fits: the full stack, and [Low] for two short rows. */
+    override val sizeMode = SizeMode.Responsive(setOf(LOW, FULL))
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val app = context.applicationContext as NotedApp
         val notes0 = app.notes.notes.first()
@@ -126,6 +133,8 @@ class NotedWidget : GlanceAppWidget() {
     companion object {
         val CAT = stringPreferencesKey("cat")
         val OPEN = booleanPreferencesKey("open")
+        val LOW = DpSize(150.dp, 60.dp)
+        val FULL = DpSize(150.dp, 124.dp)
         suspend fun refresh(context: Context) {
             runCatching { NotedWidget().updateAll(context) }
         }
@@ -236,7 +245,7 @@ internal fun RText(
 }
 
 @Composable
-private fun Main(notes: List<NoteEntity>, cats: List<CategoryEntity>, settings: AppSettings, chosen: String?, open: Boolean, priv: Map<String, Int>) {
+internal fun Main(notes: List<NoteEntity>, cats: List<CategoryEntity>, settings: AppSettings, chosen: String?, open: Boolean, priv: Map<String, Int>) {
     val context = LocalContext.current
     val c = remember(settings.theme, settings.accent) { WColors(settings) }
     val tree = remember(cats) { CatTree(cats) }
@@ -252,6 +261,11 @@ private fun Main(notes: List<NoteEntity>, cats: List<CategoryEntity>, settings: 
     val shown = notes.filter { inView(it, cat.id, tree) }.let { l -> if (all || cat.id == SHARED_VIEW) l else l.sortedBy { !it.pinnedIn(cat.id) } }
     val canPick = tops.size > 1
     val menu = open && canPick
+
+    if (LocalSize.current.height < NotedWidget.FULL.height) {
+        Low(cat, shown, c, context, canPick, menu, priv) { m -> Menu(tops, notes, tree, cat.id, c, context, low = true, modifier = m) }
+        return
+    }
 
     // anywhere without its own tap (gaps, margins, below the last card) opens the app
     Column(
@@ -318,6 +332,91 @@ private fun Main(notes: List<NoteEntity>, cats: List<CategoryEntity>, settings: 
     }
 }
 
+/** The low drawing keeps to the top of the stack: both drawings travel to the launcher in one parcel. */
+private const val LOW_CARDS = 12
+
+/**
+ * Two short rows high (so it can share a launcher stack with other widgets): the name, count and +
+ * stand in a rail at the start, and the cards scroll beside it at the widget's full height.
+ */
+@Composable
+private fun Low(
+    cat: CategoryEntity, shown: List<NoteEntity>, c: WColors, context: Context,
+    canPick: Boolean, menu: Boolean, priv: Map<String, Int>, menuList: @Composable (GlanceModifier) -> Unit,
+) {
+    val home = actionStartActivity(openAppIntent(context))
+    val all = cat.id == ALL
+    val into = cat.id.takeUnless { all }
+    RRow(
+        GlanceModifier.fillMaxSize().background(c.bg.p).cornerRadius(28.dp).padding(8.dp).clickable(home),
+        {
+            Column(GlanceModifier.width(88.dp).fillMaxHeight().absolutePadding(right = 6.dp, left = 8.dp).clickable(home)) {
+                RRow(
+                    GlanceModifier.fillMaxWidth().defaultWeight().let { if (canPick) it.clickable(actionRunCallback<ToggleMenu>()) else it },
+                    {
+                        val title = remember(cat.name) { titleBitmap(context, cat.name, 18f, maxDp = 58f, shrink = true) }
+                        Image(ImageProvider(title), contentDescription = cat.name, colorFilter = ColorFilter.tint(c.ink.p))
+                    },
+                    {
+                        if (canPick) Image(
+                            ImageProvider(if (menu) R.drawable.wg_caret_up else R.drawable.wg_caret_down),
+                            if (menu) "סגירת רשימת הקטגוריות" else "בחירת קטגוריה",
+                            GlanceModifier.size(14.dp),
+                            colorFilter = ColorFilter.tint(if (menu) c.ink.p else c.ink3.p),
+                        )
+                    },
+                )
+                RRow(
+                    GlanceModifier.fillMaxWidth(),
+                    {
+                        Box(
+                            GlanceModifier.size(38.dp).cornerRadius(19.dp).background(c.accentC.p).clickable(actionStartActivity(newNoteIntent(context, into))),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(ImageProvider(R.drawable.wg_plus), "פתק חדש", GlanceModifier.size(20.dp), colorFilter = ColorFilter.tint(c.accentInk.p))
+                        }
+                    },
+                    { Spacer(GlanceModifier.width(9.dp)) },
+                    { Text("${shown.size}", style = TextStyle(color = c.ink3.p, fontSize = 14.sp, fontWeight = FontWeight.Medium)) },
+                )
+            }
+        },
+        {
+            val side = GlanceModifier.defaultWeight().fillMaxHeight()
+            when {
+                menu -> menuList(side)
+                shown.isEmpty() -> {
+                    val shared = cat.id == SHARED_VIEW
+                    Column(
+                        side.cornerRadius(20.dp).background(c.surface.p).padding(horizontal = 12.dp)
+                            .clickable(actionStartActivity(newNoteIntent(context, into))),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RText(if (shared) "אין עדיין פתקים משותפים" else "הערימה ריקה", c.ink, 15f, GlanceModifier.fillMaxWidth(), weight = W.Bold, maxLines = 1, center = true)
+                        RText(if (shared) "נגיעה — פתק משותף חדש" else "נגיעה — פתק חדש", c.ink2, 13f, GlanceModifier.fillMaxWidth(), maxLines = 1, center = true)
+                    }
+                }
+                // rounded like the cards, so one cut by the edge still ends in a curve
+                else -> Box(side.cornerRadius(20.dp).clickable(home)) {
+                    LazyColumn(GlanceModifier.fillMaxWidth()) {
+                        items(shown.take(LOW_CARDS), itemId = { it.id.hashCode().toLong() }) { n ->
+                            Box(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp).clickable(home)) {
+                                Card(n, c, context, priv[n.id] ?: 0, pinned = n.pinnedIn(cat.id), low = true)
+                            }
+                        }
+                        val more = shown.size - LOW_CARDS
+                        if (more > 0) item(itemId = TAIL_ID) {
+                            Box(GlanceModifier.fillMaxWidth().height(40.dp).clickable(home), contentAlignment = Alignment.Center) {
+                                RText("ועוד $more באפליקציה", c.ink2, 13f, GlanceModifier.fillMaxWidth(), weight = W.Medium, maxLines = 1, center = true)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
 /** Whether [n] shows under [view]: "all notes" (my own, unshared), everything shared, or a category's family. */
 private fun inView(n: NoteEntity, view: String, tree: CatTree): Boolean = when (view) {
     ALL -> !n.inShared(tree)
@@ -330,15 +429,18 @@ private fun inView(n: NoteEntity, view: String, tree: CatTree): Boolean = when (
  * on a soft accent wash with a tick, each with its note count. A row picks it and folds the list.
  */
 @Composable
-private fun Menu(tops: List<CategoryEntity>, notes: List<NoteEntity>, tree: CatTree, current: String?, c: WColors, context: Context) {
+private fun Menu(
+    tops: List<CategoryEntity>, notes: List<NoteEntity>, tree: CatTree, current: String?, c: WColors, context: Context,
+    low: Boolean = false, modifier: GlanceModifier = GlanceModifier.fillMaxSize().padding(bottom = 12.dp),
+) {
     val counts = remember(notes, tops) { tops.associate { t -> t.id to notes.count { inView(it, t.id, tree) } } }
-    Box(GlanceModifier.fillMaxSize().padding(bottom = 12.dp)) {
-        LazyColumn(GlanceModifier.fillMaxSize().cornerRadius(22.dp).background(c.surface.p).padding(6.dp)) {
+    Box(modifier) {
+        LazyColumn(GlanceModifier.fillMaxSize().cornerRadius(if (low) 20.dp else 22.dp).background(c.surface.p).padding(if (low) 4.dp else 6.dp)) {
             items(tops, itemId = { it.id.hashCode().toLong() }) { t ->
                 val sel = t.id == current
-                val name = remember(t.name) { titleBitmap(context, t.name, 19f) }
+                val name = remember(t.name) { titleBitmap(context, t.name, if (low) 17f else 19f, maxDp = if (low) 130f else 210f) }
                 RRow(
-                    GlanceModifier.fillMaxWidth().height(50.dp).cornerRadius(16.dp)
+                    GlanceModifier.fillMaxWidth().height(if (low) 42.dp else 50.dp).cornerRadius(16.dp)
                         .background(if (sel) c.accentSoft.p else c.clear.p)
                         .absolutePadding(left = 14.dp, right = 16.dp)
                         .clickable(actionRunCallback<SelectCategory>(actionParametersOf(CAT_P to t.id))),
@@ -385,7 +487,7 @@ private fun Empty(c: WColors, context: Context, cat: String?, title: String = "�
 }
 
 @Composable
-internal fun Card(n: NoteEntity, c: WColors, context: Context, priv: Int = 0, pinned: Boolean = n.pinned) {
+internal fun Card(n: NoteEntity, c: WColors, context: Context, priv: Int = 0, pinned: Boolean = n.pinned, low: Boolean = false) {
     // privacy on a home screen: no blur here, so a hidden part is simply left out
     val locked = priv and com.ohav.noted.data.Privacy.LOCK != 0
     val hideBody = locked || priv and com.ohav.noted.data.Privacy.BLUR_BODY != 0
@@ -402,14 +504,14 @@ internal fun Card(n: NoteEntity, c: WColors, context: Context, priv: Int = 0, pi
     val rows = lines.take(MAX_ROWS)
     val rest = lines.size - rows.size
     Column(
-        GlanceModifier.fillMaxWidth().cornerRadius(22.dp).background(c.note(NoteColor.of(n.color)).p)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+        GlanceModifier.fillMaxWidth().cornerRadius(if (low) 20.dp else 22.dp).background(c.note(NoteColor.of(n.color)).p)
+            .padding(horizontal = if (low) 12.dp else 14.dp, vertical = if (low) 8.dp else 12.dp)
             .clickable(actionStartActivity(openNoteIntent(context, n.id))),
     ) {
         if (n.title.isNotBlank() || pinned) {
             RRow(
                 GlanceModifier.fillMaxWidth(),
-                { RText(if (hideTitle) "••••••" else n.title.ifBlank { "ללא כותרת" }, c.noteInk, 15f, GlanceModifier.defaultWeight(), weight = W.Bold, maxLines = 2) },
+                { RText(if (hideTitle) "••••••" else n.title.ifBlank { "ללא כותרת" }, c.noteInk, 15f, GlanceModifier.defaultWeight(), weight = W.Bold, maxLines = if (low) 1 else 2) },
                 { if (pinned) Image(ImageProvider(R.drawable.wg_push_pin_fill), "נעוץ", GlanceModifier.size(14.dp), colorFilter = ColorFilter.tint(c.noteInk2.p)) },
             )
         }
@@ -423,7 +525,7 @@ internal fun Card(n: NoteEntity, c: WColors, context: Context, priv: Int = 0, pi
         }
         // gaps are paddings, not Spacers: a Glance Column keeps at most 10 children and drops the rest
         rows.forEachIndexed { i, b ->
-            Line(n, b, c, canTick, top = if (i == 0 && n.title.isNotBlank()) 6.dp else 3.dp, qty = if (shop) com.ohav.noted.data.Shop.qty(b.extra) else "")
+            Line(n, b, c, canTick, top = if (i == 0 && n.title.isNotBlank() && !low) 6.dp else 3.dp, short = low, qty = if (shop) com.ohav.noted.data.Shop.qty(b.extra) else "")
         }
         if (hideBody) {
             RText(if (locked) "נעול" else "מוסתר", c.noteInk2, 12f, GlanceModifier.fillMaxWidth().padding(top = 4.dp), weight = W.Medium, maxLines = 1)
@@ -446,7 +548,7 @@ internal val TEXT = setOf(BlockType.P, BlockType.H1, BlockType.H2, BlockType.H3,
 internal fun clean(s: String) = s.replace("​", "").trim()
 
 @Composable
-internal fun Line(n: NoteEntity, b: Block, c: WColors, canTick: Boolean, top: Dp = 0.dp, qty: String = "") {
+internal fun Line(n: NoteEntity, b: Block, c: WColors, canTick: Boolean, top: Dp = 0.dp, qty: String = "", short: Boolean = false) {
     val text = clean(b.text)
     val indent = (b.indent.coerceIn(0, 3) * 12).dp
     when (b.type) {
@@ -469,7 +571,7 @@ internal fun Line(n: NoteEntity, b: Block, c: WColors, canTick: Boolean, top: Dp
                 RText(
                     text, if (b.done) c.noteInk2 else c.noteInk, 14f,
                     GlanceModifier.defaultWeight().absolutePadding(right = 9.dp, top = 2.dp, bottom = 2.dp),
-                    maxLines = 2, strike = b.done,
+                    maxLines = if (short) 1 else 2, strike = b.done,
                 )
             },
             {
@@ -494,7 +596,7 @@ internal fun Line(n: NoteEntity, b: Block, c: WColors, canTick: Boolean, top: Dp
                 if (h) 14.5f else 13.5f,
                 GlanceModifier.fillMaxWidth().absolutePadding(top = top, right = indent),
                 weight = if (h) W.Bold else W.Normal,
-                maxLines = if (h) 1 else 3,
+                maxLines = if (h) 1 else if (short) 2 else 3,
             )
         }
     }
@@ -563,7 +665,7 @@ class SelectCategory : ActionCallback {
  * A name in the app's display face (Karantina). RemoteViews can't take a custom typeface, so it's drawn
  * into a white-on-clear bitmap and tinted with the ink colour (day/night safe).
  */
-internal fun titleBitmap(context: Context, text: String, sizeSp: Float): Bitmap {
+internal fun titleBitmap(context: Context, text: String, sizeSp: Float, maxDp: Float = 210f, shrink: Boolean = false): Bitmap {
     val dm = context.resources.displayMetrics
     val tf = runCatching { ResourcesCompat.getFont(context, R.font.karantina_bold) }.getOrNull() ?: Typeface.DEFAULT_BOLD
     val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -572,7 +674,9 @@ internal fun titleBitmap(context: Context, text: String, sizeSp: Float): Bitmap 
         textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sizeSp * NotedFonts.scale, dm)
         letterSpacing = NotedFonts.trackingEm
     }
-    val maxW = 210f * dm.density
+    val maxW = maxDp * dm.density
+    // a name a little too long is set smaller; only a really long one is cut
+    if (shrink) paint.textSize *= (maxW / paint.measureText(text).coerceAtLeast(1f)).coerceIn(.72f, 1f)
     val s = TextUtils.ellipsize(text, paint, maxW, TextUtils.TruncateAt.END).toString().ifEmpty { text.take(1) }
     val fm = paint.fontMetrics
     val w = paint.measureText(s).coerceAtLeast(1f)
