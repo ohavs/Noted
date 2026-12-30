@@ -30,6 +30,17 @@ class ShopTest {
         assertEquals("veg", cat("ג'ינג'ר"))
     }
 
+    @Test fun cardLeavesOutLoosePictures() {
+        val pic = Block("p", BlockType.Images, extra = """{"pics":[{"f":"a.jpg"}]}""")
+        val veg = Block("h", BlockType.H3, "ירקות", extra = Shop.put("", "shop", "veg"))
+        val item = Block("i", BlockType.Check, "מלפפון", extra = """{"pics":[{"f":"b.jpg"}]}""")
+        val cart = Block("c", BlockType.H3, "בעגלה", extra = Shop.put("", "shop", Shop.CART))
+        val text = Block("t", BlockType.P, "לזכור שקיות")
+        // a shopping list: headings and items (with their own photos) only; any other note: everything
+        assertEquals(listOf(veg, item, cart), Shop.onCard(listOf(pic, text, veg, item, cart)))
+        assertEquals(listOf(pic, text, item), Shop.onCard(listOf(pic, text, item)))
+    }
+
     @Test fun handPickedWins() {
         assertEquals("frozen", Shop.categoryOf("חלב", Shop.put("", "cat", "frozen")))
     }

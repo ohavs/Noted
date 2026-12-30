@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ohav.noted.data.Block
 import com.ohav.noted.data.BlockType
 import com.ohav.noted.data.MediaExtra
 import com.ohav.noted.data.Shop
@@ -122,7 +123,7 @@ internal fun ShopList(
     val open = items.filter { !placed(it) }
     val cart = items.filter { placed(it) }
     val groups = open.groupBy { Shop.categoryOf(it.text, it.extra) }
-    val hidden = state.blocks.count { it.type != BlockType.Check && it.shopKey.isEmpty() && (it.type !in TEXT_TYPES || it.text.isNotBlank()) }
+    val loose = state.blocks.filter { Shop.isLoose(it.type, it.text, it.extra) }
 
     fun toggle(b: EdBlock) {
         if (state.readOnly) return
@@ -165,11 +166,14 @@ internal fun ShopList(
                 ItemRow(state, media, b, b.done, Modifier.animateItem(), onToggle = { toggle(b) }) { itemSheet(overlays, state, media, toasts, b.id) }
             }
         }
-        if (hidden > 0) item("hidden") {
-            Text(
-                "בפתק יש עוד $hidden פריטים שאינם מוצרים (טקסט, תמונות) — הם מוצגים כשחוזרים לפתק רגיל דרך ⋮.",
-                style = t.caption, color = c.noteInk2, modifier = Modifier.padding(top = 24.dp),
-            )
+        if (loose.isNotEmpty()) {
+            item("loose") {
+                Column(Modifier.animateItem().padding(top = 26.dp, bottom = 4.dp)) {
+                    Text("עוד בפתק", style = t.section, color = c.noteInk2)
+                    Text("לא שייך לאף מוצר, ולא מופיע בכרטיס בבית", style = t.caption, color = c.noteInk2, modifier = Modifier.padding(top = 2.dp))
+                }
+            }
+            items(loose, key = { it.id }) { b -> LooseRow(state, media, toasts, b, Modifier.animateItem()) }
         }
     }
 }
@@ -332,6 +336,35 @@ private fun ItemRow(
                 contentAlignment = Alignment.Center,
             ) { Icon(Ph.Camera, "תמונה למוצר", Modifier.size(20.dp), tint = c.noteInk2.copy(alpha = .55f)) }
         }
+    }
+}
+
+/** Something in the note that's no item (a leftover picture, a link, a line of text): what it is, and a × to take it out. */
+@Composable
+private fun LooseRow(state: EditorState, media: MediaHost, toasts: ToastState, b: EdBlock, modifier: Modifier) {
+    val c = Noted.colors
+    val t = Noted.type
+    val haptics = Noted.haptics
+    val (icon, label) = lineOf(Block(b.id, b.type, b.text, extra = b.extra))
+    val pics = if (b.type == BlockType.Images) MediaExtra.pics(b.extra) else emptyList()
+    Row(modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (pics.isNotEmpty()) PicStack(pics, 42.dp, LocalPaper.current.takeOrElse { c.surface }) { haptics.light(); media.viewer = b.id to 0 }
+        else Box(
+            Modifier.size(42.dp).clip(Squircle(12.dp)).background(c.noteInk.copy(alpha = .07f)),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon ?: Ph.TextT, null, Modifier.size(18.dp), tint = c.noteInk2) }
+        Text(
+            label, style = t.note.copy(textDirection = TextDirection.Content), color = c.noteInk, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+        )
+        if (!state.readOnly) Box(
+            Modifier.size(44.dp).press(scale = .85f) {
+                haptics.medium()
+                state.delete(b.id, focusNear = false)
+                toasts.show("הוסר מהפתק", Ph.Trash, action = "ביטול", millis = 4000) { state.undo() }
+            },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Ph.X, "הסרה מהפתק", Modifier.size(16.dp), tint = c.noteInk2) }
     }
 }
 

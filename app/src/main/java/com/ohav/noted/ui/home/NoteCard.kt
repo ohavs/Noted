@@ -199,6 +199,8 @@ fun NoteCard(
     val showSummary by remember { derivedStateOf { open.value < .99f } }
     val showFull by remember { derivedStateOf { open.value > .01f } }
     val progress = remember(blocks) { progressOf(blocks) }
+    // a shopping list shows what its own screen shows as the list: no leftover pictures or lines
+    val rows = remember(blocks) { com.ohav.noted.data.Shop.onCard(blocks) }
     val liftNow by androidx.compose.runtime.rememberUpdatedState(lift)
     val sel by animateFloatAsState(if (selecting) 1f else 0f, Motion.touch(), label = "selecting")
     val selFade = animateFloatAsState(if (selecting) 1f else 0f, Motion.glide(), label = "selFade")
@@ -272,9 +274,9 @@ fun NoteCard(
                     ),
             ) {
                 if (locked) LockedLine()
-                else if (showSummary) Summary(n, blocks, hit, Modifier.graphicsLayer { alpha = 1f - open.value })
+                else if (showSummary) Summary(n, rows, hit, Modifier.graphicsLayer { alpha = 1f - open.value })
                 if (!locked && (expanded || showFull)) {
-                    FullContent(n, blocks, hit?.q, onToggleCheck, onDeleteLine, onClearDone, onOpenEditor, pull, Modifier.graphicsLayer { alpha = open.value })
+                    FullContent(n, rows, hit?.q, onToggleCheck, onDeleteLine, onClearDone, onOpenEditor, pull, Modifier.graphicsLayer { alpha = open.value })
                 }
             }
         }

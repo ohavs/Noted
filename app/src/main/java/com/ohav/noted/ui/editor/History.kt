@@ -303,7 +303,7 @@ private fun VersionLine(b: Block, d: Diff, readOnly: Boolean, onRestore: () -> U
 }
 
 /** How a row reads in the history: a glyph for its kind and its text (media by what it is). */
-private fun lineOf(b: Block): Pair<ImageVector?, String> = when (b.type) {
+internal fun lineOf(b: Block): Pair<ImageVector?, String> = when (b.type) {
     BlockType.Check -> (if (b.done) Ph.CheckSquare else null) to (if (b.done) b.text else "☐  " + b.text)
     BlockType.Bullet -> null to "•  " + b.text
     BlockType.Num -> null to "–  " + b.text

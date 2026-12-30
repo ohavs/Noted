@@ -109,6 +109,19 @@ object Shop {
 
     fun isList(blocks: List<Block>): Boolean = blocks.any { headingKey(it.type, it.extra) == CART }
 
+    /**
+     * What the note holds besides the list itself: a picture, a link or a text line that belongs to no
+     * item. The list's own screen keeps these in a section at its foot; the card leaves them out.
+     */
+    fun isLoose(type: BlockType, text: String, x: String): Boolean =
+        type != BlockType.Check && headingKey(type, x).isEmpty() && (type !in WRITTEN || text.isNotBlank())
+
+    private val WRITTEN = setOf(BlockType.P, BlockType.H1, BlockType.H2, BlockType.H3, BlockType.Quote, BlockType.Bullet, BlockType.Num)
+
+    /** The rows a card shows: all of them, or for a shopping list just the list. */
+    fun onCard(blocks: List<Block>): List<Block> =
+        if (isList(blocks)) blocks.filterNot { isLoose(it.type, it.text, it.extra) } else blocks
+
     fun qty(x: String): String = if (x.isEmpty()) "" else get(x, "q")
 
     // ------------------------------------------------------------------ typing an item
